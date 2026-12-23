@@ -1,0 +1,8 @@
+bin/
+obj/
+publish*/
+*.patched-tmp
+*.pre-patch-backup
+selftest.log
+*.pdb
+.vs/

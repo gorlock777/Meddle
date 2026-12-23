@@ -1,0 +1,590 @@
+// MedalPatcher48 - tiny framework-dependent (.NET Framework 4.8 in-box) WinForms build.
+// Build: build.cmd  (csc.exe, references WinForms + Drawing only)
+// Headless verify: MedalPatcher.exe --selftest
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using MedalPatcher;
+
+namespace MedalPatcher48
+{
+    static class Palette
+    {
+        public static readonly Color Bg = Color.FromArgb(15, 15, 14);
+        public static readonly Color Panel = Color.FromArgb(22, 22, 20);
+        public static readonly Color PanelHi = Color.FromArgb(31, 30, 27);
+        public static readonly Color Side = Color.FromArgb(18, 18, 16);
+        public static readonly Color Text = Color.FromArgb(235, 232, 225);
+        public static readonly Color Muted = Color.FromArgb(154, 150, 141);
+        public static readonly Color Faint = Color.FromArgb(110, 106, 97);
+        public static readonly Color Line = Color.FromArgb(38, 36, 31);
+        public static readonly Color LineStrong = Color.FromArgb(58, 55, 47);
+        public static readonly Color Accent = Color.FromArgb(224, 180, 90);
+        public static readonly Color AccentFg = Color.FromArgb(20, 20, 18);
+        public static readonly Color Success = Color.FromArgb(143, 191, 127);
+        public static readonly Color Warn = Color.FromArgb(214, 164, 65);
+        public static readonly Color Danger = Color.FromArgb(214, 108, 95);
+    }
+
+    class Fonts
+    {
+        public static FontFamily Family = new FontFamily("Segoe UI");
+        public static void Init() { }
+        public static Font F(float size, FontStyle style) { return new Font(Family, size, style); }
+    }
+
+    class CheckSquare : UserControl
+    {
+        public bool Checked = true;
+        public CheckSquare()
+        {
+            Width = 17; Height = 17;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(1, 1, Width - 2, Height - 2);
+            using (GraphicsPath path = RoundRect(r.X, r.Y, r.Width, r.Height, 3))
+            {
+                if (Checked)
+                {
+                    using (SolidBrush b = new SolidBrush(Palette.Accent)) g.FillPath(b, path);
+                    float s = Width / 17f;
+                    PointF[] pts = new PointF[] {
+                        new PointF(4.5f * s, 9f * s), new PointF(7.5f * s, 12.2f * s), new PointF(13f * s, 5.2f * s) };
+                    using (Pen pen = new Pen(Palette.AccentFg, 2.0f * s))
+                    {
+                        pen.LineJoin = LineJoin.Round; pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                        g.DrawLines(pen, pts);
+                    }
+                }
+                else
+                {
+                    using (SolidBrush b = new SolidBrush(Palette.Panel)) g.FillPath(b, path);
+                    using (Pen pen = new Pen(Palette.LineStrong, 1.2f)) g.DrawPath(pen, path);
+                }
+            }
+        }
+        static GraphicsPath RoundRect(int x, int y, int w, int h, int r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(x, y, r, r, 180, 90); p.AddArc(x + w - r, y, r, r, 270, 90);
+            p.AddArc(x + w - r, y + h - r, r, r, 0, 90); p.AddArc(x, y + h - r, r, r, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            Checked = !Checked;
+            Invalidate();
+            base.OnMouseClick(e);
+        }
+    }
+
+    class FlatButton : Button
+    {
+        public Color NormalBg = Color.Transparent;
+        public Color HoverBg = Color.Transparent;
+        public Color BorderCol = Color.Transparent;
+        bool hover, pressed;
+        public FlatButton()
+        {
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { pressed = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnPaintBackground(PaintEventArgs pe) { }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color fill;
+            Color fg = ForeColor;
+            if (!Enabled) { fill = Color.FromArgb(39, 39, 42); fg = Palette.Muted; }
+            else if (hover || pressed) fill = HoverBg.A > 0 ? HoverBg : (NormalBg.A > 0 ? NormalBg : BackColor);
+            else fill = NormalBg.A > 0 ? NormalBg : BackColor;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath path = RoundRect(r.X, r.Y, r.Width, r.Height, 3))
+            {
+                using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, path);
+                if (BorderCol.A > 0) { using (Pen pen = new Pen(BorderCol)) g.DrawPath(pen, path); }
+            }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+        static GraphicsPath RoundRect(int x, int y, int w, int h, int r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(x, y, r, r, 180, 90); p.AddArc(x + w - r, y, r, r, 270, 90);
+            p.AddArc(x + w - r, y + h - r, r, r, 0, 90); p.AddArc(x, y + h - r, r, r, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
+    class PillLabel : Label
+    {
+        public Color DotColor = Palette.Muted;
+        public PillLabel()
+        {
+            AutoSize = true;
+            Height = 26;
+            Padding = new Padding(16, 4, 8, 4);
+            Font = Fonts.F(10f, FontStyle.Regular);
+            ForeColor = Palette.Muted;
+            BackColor = Palette.Bg;
+            Margin = new Padding(0, 0, 0, 3);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush b = new SolidBrush(DotColor)) g.FillEllipse(b, 4, (Height - 6) / 2, 6, 6);
+        }
+    }
+
+    // wheel-scrolled viewport: outer clips, inner positioned by Top
+    class WheelViewport : Panel
+    {
+        public Panel Inner;
+        public int Offset;
+        public WheelViewport()
+        {
+            Inner = new Panel { Location = new Point(0, 0), Width = Width };
+            Controls.Add(Inner);
+        }
+        public void LayoutInner()
+        {
+            Inner.Width = ClientSize.Width;
+            int h = 0;
+            foreach (Control c in Inner.Controls) h = Math.Max(h, c.Bottom);
+            Inner.Height = h;
+            Clamp();
+        }
+        public void Clamp()
+        {
+            int max = Math.Max(0, Inner.Height - ClientSize.Height);
+            if (Offset < 0) Offset = 0;
+            if (Offset > max) Offset = max;
+            Inner.Top = -Offset;
+        }
+        public void ScrollBy(int delta)
+        {
+            Offset -= delta;
+            Clamp();
+        }
+    }
+
+    class MainForm : Form, IMessageFilter
+    {
+        Dictionary<string, CheckSquare> toggles = new Dictionary<string, CheckSquare>();
+        Label lblVersion, lblState, lblBackup, lblRunning;
+        Label dotState, dotBackup, dotRunning;
+        TextBox pathBox;
+        Button btnPatch, btnRestore, btnLaunch;
+        CheckSquare autoClose;
+        WheelViewport featuresView, logView;
+        Panel featuresInner, logInner;
+        List<PillLabel> logPills = new List<PillLabel>();
+        public List<string> logLines = new List<string>();
+        string lastResolvedAsar;
+        bool suppressPathLog;
+
+        const int W = 1125, H = 875;
+
+        public MainForm()
+        {
+            Fonts.Init();
+            Text = "MedalPatcher";
+            ClientSize = new Size(W, H);
+            FormBorderStyle = FormBorderStyle.None;
+            BackColor = Palette.Bg;
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = Fonts.F(11f, FontStyle.Regular);
+            DoubleBuffered = true;
+            SetRoundedRegion();
+
+            BuildSidebar();
+            BuildContent();
+            Application.AddMessageFilter(this);
+
+            bool found = Engine.Detect(null);
+            if (found)
+            {
+                suppressPathLog = true;
+                pathBox.Text = Engine.InstallRoot;
+                pathBox.SelectionStart = 0;
+                pathBox.SelectionLength = 0;
+                suppressPathLog = false;
+                lastResolvedAsar = Engine.AsarPath;
+                AddLog("Success", "Medal directory found at '" + Engine.InstallRoot + "'");
+                AddLog("Info", IsPatched() ? "Medal is already patched — Patch rebuilds from the backup, Restore reverts." : "Ready for patching.");
+            }
+            else
+            {
+                AddLog("Error", "Medal install not found. Browse to your Medal folder.");
+            }
+            RefreshStatus();
+        }
+
+        void SetRoundedRegion()
+        {
+            GraphicsPath path = new GraphicsPath();
+            int r = 8;
+            path.AddArc(0, 0, r, r, 180, 90); path.AddArc(W - r, 0, r, r, 270, 90);
+            path.AddArc(W - r, H - r, r, r, 0, 90); path.AddArc(0, H - r, r, r, 90, 90);
+            path.CloseFigure();
+            Region = new Region(path);
+        }
+
+        Label MkLabel(string text, float size, FontStyle style, Color color, int x, int y, int w)
+        {
+            Label l = new Label { Text = text, Font = Fonts.F(size, style), ForeColor = color, BackColor = Color.Transparent, Location = new Point(x, y), Width = w, AutoSize = false, Height = (int)(size * 4.0f) + 10 };
+            return l;
+        }
+
+        FlatButton MkGhost(string text, int x, int y, int w, int h, EventHandler onClick, Color parentBg)
+        {
+            FlatButton b = new FlatButton
+            {
+                Text = text, Location = new Point(x, y), Size = new Size(w, h),
+                BackColor = parentBg, ForeColor = Palette.Text,
+                Font = Fonts.F(10.5f, FontStyle.Bold),
+                NormalBg = Color.Transparent, HoverBg = Palette.PanelHi, BorderCol = Palette.LineStrong
+            };
+            b.Click += onClick;
+            return b;
+        }
+
+        void BuildSidebar()
+        {
+            Panel side = new Panel { Location = new Point(0, 0), Size = new Size(290, H), BackColor = Palette.Side };
+            Controls.Add(side);
+
+            // logo mark (embedded PNG)
+            PictureBox logo = new PictureBox { Location = new Point(25, 24), Size = new Size(44, 44), SizeMode = PictureBoxSizeMode.StretchImage, BackColor = Color.Transparent };
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
+                {
+                    if (s != null) { byte[] buf = new byte[s.Length]; s.Read(buf, 0, buf.Length); using (MemoryStream ms = new MemoryStream(buf)) logo.Image = new Bitmap(Image.FromStream(ms)); }
+                }
+            }
+            catch { }
+            side.Controls.Add(logo);
+            Label brandT = MkLabel("MedalPatcher", 14f, FontStyle.Bold, Palette.Text, 88, 28, 195); brandT.AutoSize = true; side.Controls.Add(brandT);
+            Label ver = MkLabel("v1.0.0", 9f, FontStyle.Regular, Palette.Muted, 88, 56, 120); ver.Height = 34; side.Controls.Add(ver);
+
+            Panel div = new Panel { Location = new Point(25, 92), Size = new Size(240, 1), BackColor = Palette.Line };
+            side.Controls.Add(div);
+
+            Label stH = MkLabel("Status", 9.5f, FontStyle.Regular, Palette.Muted, 46, 112, 150); stH.AutoSize = true; side.Controls.Add(stH);
+            int y = 142;
+            lblVersion = AddStatusRow(side, "Medal version", y, out dotState); y += 40;
+            lblState = AddStatusRow(side, "Install state", y, out dotState); y += 40;
+            lblBackup = AddStatusRow(side, "Backup", y, out dotBackup); y += 40;
+            lblRunning = AddStatusRow(side, "Medal app", y, out dotRunning); y += 40;
+            // fix dot refs properly below in RefreshStatus by tag
+            foreach (Control c in side.Controls) { Label l = c as Label; if (l != null && l.Tag is string) { string t = (string)l.Tag; if (t == "dotState") dotState = l; if (t == "dotBackup") dotBackup = l; if (t == "dotRunning") dotRunning = l; } }
+
+            autoClose = new CheckSquare { Location = new Point(25, 644) };
+            side.Controls.Add(autoClose);
+            Label acl = MkLabel("Close Medal before patching", 10f, FontStyle.Regular, Palette.Muted, 84, 642, 180);
+            acl.Height = 58; side.Controls.Add(acl);
+
+            btnRestore = MkGhost("Restore Original", 25, 706, 240, 42, delegate { RunRestore(); }, Palette.Side);
+            side.Controls.Add(btnRestore);
+            btnLaunch = MkGhost("Launch Medal", 25, 756, 240, 42, delegate (object s2, EventArgs e2)
+            {
+                if (Engine.ExePath != null && File.Exists(Engine.ExePath)) { Process.Start(Engine.ExePath); AddLog("Info", "Launching Medal..."); RefreshStatus(); }
+            }, Palette.Side);
+            side.Controls.Add(btnLaunch);
+
+            Panel line1px = new Panel { Location = new Point(290, 0), Size = new Size(1, H), BackColor = Palette.Line };
+            Controls.Add(line1px);
+        }
+
+        Label AddStatusRow(Panel parent, string name, int y, out Label dot)
+        {
+            dot = new Label { Text = "●", Font = new Font("Segoe UI", 7f), ForeColor = Palette.Muted, BackColor = Color.Transparent, AutoSize = true, Location = new Point(25, y + 1) };
+            if (name == "Install state") dot.Tag = "dotState";
+            if (name == "Backup") dot.Tag = "dotBackup";
+            if (name == "Medal app") dot.Tag = "dotRunning";
+            parent.Controls.Add(dot);
+            Label lab = MkLabel(name, 9.5f, FontStyle.Regular, Palette.Muted, 46, y, 160);
+            lab.AutoSize = true;
+            parent.Controls.Add(lab);
+            Label val = MkLabel("", 9.5f, FontStyle.Bold, Palette.Text, 0, y, 0);
+            val.AutoSize = true;
+            val.Tag = y;
+            parent.Controls.Add(val);
+            return val;
+        }
+        void PlaceValueRight(Label val)
+        {
+            if (val == null) return;
+            val.Left = 265 - val.Width;
+            if (val.Tag is int) val.Top = (int)val.Tag;
+        }
+
+        void BuildContent()
+        {
+            Panel content = new Panel { Location = new Point(291, 0), Size = new Size(W - 291, H), BackColor = Palette.Bg };
+            Controls.Add(content);
+
+            // topbar (draggable)
+            Panel top = new Panel { Location = new Point(28, 14), Size = new Size(W - 291 - 56, 44), BackColor = Palette.Bg };
+            content.Controls.Add(top);
+            Label title = MkLabel("Patcher", 12.5f, FontStyle.Bold, Palette.Text, 0, 2, 160); top.Controls.Add(title);
+            Label sub = MkLabel("Medal desktop client", 9f, FontStyle.Regular, Palette.Faint, 0, 24, 200); sub.AutoSize = true; top.Controls.Add(sub);
+            Button btnMin = new Button { Text = "—", TabStop = false, Location = new Point(top.Width - 84, 2), Size = new Size(36, 36), FlatStyle = FlatStyle.Flat, ForeColor = Palette.Muted, Font = Fonts.F(11f, FontStyle.Regular), Cursor = Cursors.Hand };
+            btnMin.FlatAppearance.BorderSize = 0; btnMin.FlatAppearance.MouseOverBackColor = Palette.PanelHi;
+            btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
+            top.Controls.Add(btnMin);
+            Button btnClose = new Button { Text = "×", TabStop = false, Location = new Point(top.Width - 42, 2), Size = new Size(36, 36), FlatStyle = FlatStyle.Flat, ForeColor = Palette.Muted, Font = Fonts.F(12f, FontStyle.Regular), Cursor = Cursors.Hand };
+            btnClose.FlatAppearance.BorderSize = 0; btnClose.FlatAppearance.MouseOverBackColor = Palette.PanelHi;
+            btnClose.MouseEnter += delegate { btnClose.ForeColor = Palette.Text; };
+            btnClose.MouseLeave += delegate { btnClose.ForeColor = Palette.Muted; };
+            btnClose.Click += delegate { Close(); };
+            top.Controls.Add(btnClose);
+            foreach (Control c in top.Controls) c.MouseDown += TopDrag;
+            top.MouseDown += TopDrag;
+
+            // install path
+            Panel pathPanel = new Panel { Location = new Point(28, 74), Size = new Size(W - 291 - 56, 42), BackColor = Palette.Panel };
+            pathPanel.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(Palette.Line)) e.Graphics.DrawRectangle(p, 0, 0, pathPanel.Width - 1, pathPanel.Height - 1); };
+            content.Controls.Add(pathPanel);
+            Label pl = MkLabel("Install path", 10f, FontStyle.Regular, Palette.Muted, 14, 13, 134); pathPanel.Controls.Add(pl);
+            Panel pdiv = new Panel { Location = new Point(152, 6), Size = new Size(1, 30), BackColor = Palette.Line }; pathPanel.Controls.Add(pdiv);
+            pathBox = new TextBox { BorderStyle = BorderStyle.None, BackColor = Palette.Panel, ForeColor = Palette.Text, Font = Fonts.F(10.5f, FontStyle.Bold), Location = new Point(164, 12), Width = pathPanel.Width - 164 - 92 };
+            pathBox.TextChanged += OnPathChanged;
+            pathPanel.Controls.Add(pathBox);
+            FlatButton btnBrowse = MkGhost("Browse", pathPanel.Width - 84, 6, 72, 30, delegate
+            {
+                using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+                {
+                    dlg.Description = "Select Medal install folder";
+                    if (Engine.InstallRoot != null && Directory.Exists(Engine.InstallRoot)) dlg.SelectedPath = Engine.InstallRoot;
+                    if (dlg.ShowDialog() == DialogResult.OK) pathBox.Text = dlg.SelectedPath;
+                }
+            }, Palette.Panel);
+            btnBrowse.Font = Fonts.F(10f, FontStyle.Bold);
+            pathPanel.Controls.Add(btnBrowse);
+
+            // features header
+            Label fh = MkLabel("Features", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
+
+            // features viewport
+            featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 320), BackColor = Palette.Bg };
+            content.Controls.Add(featuresView);
+            featuresInner = featuresView.Inner;
+            BuildFeatureRows();
+
+            // log header + copy
+            Label lh = MkLabel("Log", 9.5f, FontStyle.Regular, Palette.Muted, 28, 494, 80); content.Controls.Add(lh);
+            FlatButton btnCopy = MkGhost("Copy", W - 291 - 56 - 76, 488, 76, 26, delegate
+            {
+                try { Clipboard.SetText(string.Join("\r\n", logLines.ToArray())); AddLog("Info", "Log copied to clipboard."); } catch { }
+            }, Palette.Bg);
+            btnCopy.Font = Fonts.F(10f, FontStyle.Bold);
+            content.Controls.Add(btnCopy);
+
+            // log viewport
+            Panel logBorder = new Panel { Location = new Point(28, 520), Size = new Size(W - 291 - 56, 155), BackColor = Palette.Panel };
+            logBorder.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(Palette.Line)) e.Graphics.DrawRectangle(p, 0, 0, logBorder.Width - 1, logBorder.Height - 1); };
+            content.Controls.Add(logBorder);
+            logView = new WheelViewport { Location = new Point(12, 12), Size = new Size(logBorder.Width - 24, logBorder.Height - 24), BackColor = Palette.Panel };
+            logBorder.Controls.Add(logView);
+            logInner = logView.Inner;
+
+            // footer
+            Label warn = MkLabel("Medal updates overwrite app.asar. Patch again after updating Medal.", 9.5f, FontStyle.Regular, Color.FromArgb(178, 142, 72), 28, 712, 430);
+            warn.Height = 62; content.Controls.Add(warn);
+            btnPatch = new FlatButton { Text = "Patch Medal", Location = new Point(W - 291 - 56 - 220, 700), Size = new Size(220, 46), BackColor = Palette.Bg, ForeColor = Palette.AccentFg, Font = Fonts.F(12.5f, FontStyle.Bold), NormalBg = Palette.Accent, HoverBg = Color.FromArgb(236, 196, 112), BorderCol = Palette.Accent };
+            btnPatch.Click += delegate { RunPatch(); };
+            content.Controls.Add(btnPatch);
+        }
+
+        void BuildFeatureRows()
+        {
+            int y = 16;
+            foreach (PatchDef p in Patches.All)
+            {
+                CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7) };
+                toggles[p.Id] = sw;
+                featuresInner.Controls.Add(sw);
+                Label name = MkLabel(p.Name, 11f, FontStyle.Bold, Palette.Text, 34, y, 700); name.AutoSize = true; featuresInner.Controls.Add(name);
+                Panel sep = new Panel { Location = new Point(34, y + 32), Size = new Size(700, 1), BackColor = PipelineLine() };
+                featuresInner.Controls.Add(sep);
+                y += 40;
+            }
+            featuresView.LayoutInner();
+        }
+        static Color PipelineLine() { return Palette.Line; }
+
+        void AddLog(string type, string message)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action<string, string>(AddLog), type, message); return; }
+            Color fg = Palette.Muted;
+            if (type == "Success") fg = Palette.Success;
+            else if (type == "Warn") fg = Palette.Warn;
+            else if (type == "Error") fg = Palette.Danger;
+            else if (type == "Info") fg = Palette.Text;
+            PillLabel pill = new PillLabel { Text = message, DotColor = fg, ForeColor = fg, BackColor = Palette.Panel, Location = new Point(0, logInner.Controls.Count == 0 ? 6 : logInner.Controls[logInner.Controls.Count - 1].Bottom + 3) };
+            logInner.Controls.Add(pill);
+            logPills.Add(pill);
+            logLines.Add("[" + type.ToUpperInvariant() + "] " + message);
+            logView.LayoutInner();
+            logView.Offset = int.MaxValue; logView.Clamp();
+        }
+        Action<string, string> LogCb { get { return delegate (string t, string m) { AddLog(t, m); }; } }
+
+        bool IsPatched()
+        {
+            try
+            {
+                if (Engine.AsarPath == null || !File.Exists(Engine.BackupPath)) return false;
+                string cur = AsarArchive.HexSha256(File.ReadAllBytes(Engine.AsarPath));
+                string bak = AsarArchive.HexSha256(File.ReadAllBytes(Engine.BackupPath));
+                return cur != bak;
+            }
+            catch { return false; }
+        }
+
+        void RefreshStatus()
+        {
+            if (Engine.AsarPath == null)
+            {
+                lblVersion.Text = "—"; lblState.Text = "Not found"; lblBackup.Text = "—"; lblRunning.Text = "—";
+                if (dotState != null) dotState.ForeColor = Palette.Danger;
+                btnPatch.Enabled = false; btnRestore.Enabled = false; btnLaunch.Enabled = false;
+                return;
+            }
+            lblVersion.Text = "v" + Engine.Version; PlaceValueRight(lblVersion);
+            bool patched = IsPatched();
+            lblState.Text = patched ? "Patched" : "Original"; PlaceValueRight(lblState);
+            if (dotState != null) dotState.ForeColor = patched ? Palette.Success : Palette.Muted;
+            bool hasBackup = File.Exists(Engine.BackupPath);
+            lblBackup.Text = hasBackup ? "Ready" : "None"; PlaceValueRight(lblBackup);
+            if (dotBackup != null) dotBackup.ForeColor = hasBackup ? Palette.Success : Palette.Muted;
+            bool running = Engine.IsRunning();
+            lblRunning.Text = running ? "Running" : "Closed"; PlaceValueRight(lblRunning);
+            if (dotRunning != null) dotRunning.ForeColor = running ? Palette.Warn : Palette.Muted;
+            btnRestore.Enabled = hasBackup;
+            btnLaunch.Enabled = File.Exists(Engine.ExePath);
+        }
+
+        void SetBusy(bool busy)
+        {
+            btnPatch.Enabled = !busy;
+            btnPatch.Text = busy ? "Patching…" : "Patch Medal";
+            btnRestore.Enabled = !busy && File.Exists(Engine.BackupPath);
+        }
+
+        void RunPatch()
+        {
+            List<PatchDef> selected = new List<PatchDef>();
+            foreach (PatchDef p in Patches.All) if (toggles[p.Id].Checked) selected.Add(p);
+            if (selected.Count == 0) { AddLog("Warn", "No features selected."); return; }
+            bool autoClose = autoCloseToggleChecked();
+            string source = File.Exists(Engine.BackupPath) ? Engine.BackupPath : null;
+            if (source != null) AddLog("Info", "Rebuilding from backup (" + selected.Count + " patches)...");
+            SetBusy(true);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Engine.Patch(selected, LogCb, autoClose, source);
+                    AddLog("Info", "Done — launch Medal to test. Re-run after Medal updates.");
+                }
+                catch (Exception ex) { AddLog("Error", ex.Message); }
+                finally { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+            });
+        }
+        bool autoCloseToggleChecked() { return autoClose.Checked; }
+
+        void RunRestore()
+        {
+            bool ac = autoClose.Checked;
+            SetBusy(true);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { Engine.Restore(LogCb, ac); }
+                catch (Exception ex) { AddLog("Error", ex.Message); }
+                finally { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+            });
+        }
+
+        void OnPathChanged(object sender, EventArgs e)
+        {
+            if (suppressPathLog) return;
+            string p = pathBox.Text.Trim();
+            if (p.Length < 4) return;
+            if (Engine.Detect(p))
+            {
+                if (Engine.AsarPath != lastResolvedAsar)
+                {
+                    lastResolvedAsar = Engine.AsarPath;
+                    AddLog("Success", "Medal directory found at '" + Engine.InstallRoot + "'");
+                }
+                RefreshStatus();
+            }
+        }
+
+        [DllImport("user32.dll")] static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] static extern int SendMessage(IntPtr hWnd, uint Msg, int wParam, IntPtr lParam);
+        void TopDrag(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ReleaseCapture();
+                SendMessage(Handle, 0xA1, 2, IntPtr.Zero);
+            }
+        }
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg == 0x020A) // WM_MOUSEWHEEL
+            {
+                int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
+                Point pt = Cursor.Position;
+                if (featuresView != null && featuresView.RectangleToScreen(featuresView.ClientRectangle).Contains(pt)) { featuresView.ScrollBy(delta); return true; }
+                if (logView != null && logView.RectangleToScreen(logView.ClientRectangle).Contains(pt)) { logView.ScrollBy(delta); return true; }
+            }
+            return false;
+        }
+    }
+
+    static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            foreach (string a in args)
+                if (a == "--selftest") return Engine.SelfTest();
+            Fonts.Init();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm());
+            return 0;
+        }
+    }
+}
