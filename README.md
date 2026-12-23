@@ -51,18 +51,26 @@ Tested on Medal 2651.753.1.
   own mp3/wav files.
 - **Editor extras.** Editor options that were hidden behind the premium
   flag are opened.
-- **Cloud Sync as storage.** Library Cloud Sync uploads clips as Private
-  instead of the Cloud Backup tier the server refuses. Synced clips show
-  up under Library → Uploaded and can be downloaded from there. The sync
-  icon and the sidebar "Back up now" button hide once a clip is uploaded.
+- **Cloud Sync as storage (risky, off by default).** Library Cloud Sync
+  uploads clips as Private instead of the Cloud Backup tier the server
+  refuses. Synced clips show up under Library → Uploaded and can be
+  downloaded from there. The sync icon and the sidebar "Back up now"
+  button hide once a clip is uploaded.
 - **Permanent share links.** Copy Link creates an Unlisted link instead
   of an expiring Ephemeral one, and copying a clip whose link was
   already expiring upgrades that same link. Shared clips stay in
   Uploaded.
-- **Private uploads.** Anything that asks for cloud or library storage
-  is saved as Private, which avoids the 403 premium upload error.
+- **Private uploads (risky, off by default).** Anything that asks for
+  cloud or library storage is saved as Private, which avoids the 403
+  premium upload error.
 - **Private audience.** The clip page audience selector can set a clip
   to Private; the post dialog only offers Public and Unlisted.
+
+> **Warning — Cloud Private Upload:** The cloud/private upload patches
+> (`Private Uploads`, `Cloud Button → Private`, `Cloud Sync Uploads as
+> Private`, and `Cloud Sync Eligibility Query`) rewrite how uploads are
+> sent to Medal's servers. They are **risky** and **turned off by
+> default** in the patcher — enable them only at your own risk.
 
 Server-side features (storage quota, subtitle generation, achievements,
 the recorder token) are not touched and still come from Medal.
@@ -129,9 +137,8 @@ It writes `selftest.log` next to the exe and opens no window.
 
 | Path | What it is |
 |-|-|
-| `framework/Program48.cs` | WinForms UI and the patch list |
-| `framework/Core.cs` | asar reader/writer and patch engine |
-| `framework/gen_logo.ps1` | regenerates the logo and icon |
+| `framework/Program48.cs` | WinForms UI |
+| `framework/Core.cs` | asar reader/writer, patch list, and patch engine |
 
 ## License
 

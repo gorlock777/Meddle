@@ -302,8 +302,9 @@ namespace MedalPatcher
     class PatchDef
     {
         public string Id, Name, Desc, File, Old, New;
-        public PatchDef(string id, string name, string desc, string file, string oldStr, string newStr)
-        { Id = id; Name = name; Desc = desc; File = file; Old = oldStr; New = newStr; }
+        public bool DefaultOn, Risky;
+        public PatchDef(string id, string name, string desc, string file, string oldStr, string newStr, bool defaultOn = true, bool risky = false)
+        { Id = id; Name = name; Desc = desc; File = file; Old = oldStr; New = newStr; DefaultOn = defaultOn; Risky = risky; }
     }
     static class Patches
     {
@@ -347,16 +348,16 @@ namespace MedalPatcher
                 "M=s?.roles?s.roles.find(k=>k.id===\"DqWWsLN9b\"):null", "M=s?.roles?s.roles.find(k=>k.id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"),
             new PatchDef("no605","Private Uploads","Uploads that ask for library/cloud privacy are saved as Private (2) — avoids the 403 Premium error",
                 "main.min.js",
-                "n.privacy=LM(n.privacy);const i=LM(On.EPHEMERAL)", "n.privacy=(p=>p===3||p===4?2:p)(LM(n.privacy));const i=LM(On.EPHEMERAL)"),
+                "n.privacy=LM(n.privacy);const i=LM(On.EPHEMERAL)", "n.privacy=(p=>p===3||p===4?2:p)(LM(n.privacy));const i=LM(On.EPHEMERAL)", false, true),
             new PatchDef("cloudbutton","Cloud Button → Private","The per-clip Sync to Cloud button uploads as a Private (2) clip instead of the refused cloud-backup tier",
                 "renderer.min.js",
-                "onClick:()=>T({privacy:ht.CLOUD_BACKUP}),disabled:a||!b||W", "onClick:()=>T({privacy:ht.PRIVATE}),disabled:a||!b||W"),
+                "onClick:()=>T({privacy:ht.CLOUD_BACKUP}),disabled:a||!b||W", "onClick:()=>T({privacy:ht.PRIVATE}),disabled:a||!b||W", false, true),
             new PatchDef("cloudsync","Cloud Sync Uploads as Private","The Library Cloud Sync engine uploads clips as Private (2) instead of the refused cloud-backup tier",
                 "main.min.js",
-                "fg(n,{privacy:On.CLOUD_BACKUP})", "fg(n,{privacy:On.PRIVATE})"),
+                "fg(n,{privacy:On.CLOUD_BACKUP})", "fg(n,{privacy:On.PRIVATE})", false, true),
             new PatchDef("cloudsyncquery","Cloud Sync Eligibility Query","Eligibility query counts already-private clips as synced so they are not uploaded again",
                 "main.min.js",
-                "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.CLOUD_BACKUP})`}", "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.PRIVATE})`}"),
+                "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.CLOUD_BACKUP})`}", "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.PRIVATE})`}", false, true),
             new PatchDef("uploadedgroup","Uploaded Library Group","Adds an Uploaded section in the library sidebar listing clips uploaded to your account",
                 "chunks/renderer-LibraryLayout.js",
                 "{kind:\"route\",path:\"/library/favorites\",icon:\"star-filled\",label:(0,e.jsx)(l,{id:\"favorites\",defaultMessage:[{type:0,value:\"Favorites\"}]}),isAccountRequired:!0},", "{kind:\"route\",path:\"/library/favorites\",icon:\"star-filled\",label:(0,e.jsx)(l,{id:\"favorites\",defaultMessage:[{type:0,value:\"Favorites\"}]}),isAccountRequired:!0},{kind:\"route\",path:\"/library/uploaded\",icon:\"cloud-filled\",label:(0,e.jsx)(l,{id:\"uploaded\",defaultMessage:[{type:0,value:\"Uploaded\"}]}),isAccountRequired:!0},"),

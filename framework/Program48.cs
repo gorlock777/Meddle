@@ -161,22 +161,38 @@ namespace Meddle48
         }
     }
 
-    // wheel-scrolled viewport: outer clips, inner positioned by Top
+    // wheel-scrolled viewport with thin visual scrollbar: outer clips, inner positioned by Top
     class WheelViewport : Panel
     {
         public Panel Inner;
         public int Offset;
+        Panel bar;
+        bool dragging;
+        int dragStartY, dragStartOffset;
+        const int BarW = 6;
         public WheelViewport()
         {
             Inner = new Panel { Location = new Point(0, 0), Width = Width };
+            bar = new Panel { Width = BarW, BackColor = Color.Transparent, Cursor = Cursors.Hand, Visible = false };
+            bar.Paint += PaintBar;
+            bar.MouseDown += BarMouseDown;
+            bar.MouseMove += BarMouseMove;
+            bar.MouseUp += delegate { dragging = false; };
             Controls.Add(Inner);
+            Controls.Add(bar);
+            bar.BringToFront();
         }
         public void LayoutInner()
         {
-            Inner.Width = ClientSize.Width;
             int h = 0;
             foreach (Control c in Inner.Controls) h = Math.Max(h, c.Bottom);
             Inner.Height = h;
+            bool needBar = Inner.Height > ClientSize.Height && ClientSize.Height > 0;
+            Inner.Width = Math.Max(0, ClientSize.Width - (needBar ? BarW + 4 : 0));
+            bar.Visible = needBar;
+            bar.Location = new Point(ClientSize.Width - BarW, 0);
+            bar.Height = ClientSize.Height;
+            bar.BringToFront();
             Clamp();
         }
         public void Clamp()
@@ -185,10 +201,74 @@ namespace Meddle48
             if (Offset < 0) Offset = 0;
             if (Offset > max) Offset = max;
             Inner.Top = -Offset;
+            if (bar.Visible) bar.Invalidate();
         }
         public void ScrollBy(int delta)
         {
             Offset -= delta;
+            Clamp();
+        }
+        Rectangle ThumbRect()
+        {
+            int viewH = ClientSize.Height;
+            int contentH = Math.Max(1, Inner.Height);
+            int thumbH = Math.Max(24, (int)((long)viewH * viewH / contentH));
+            int maxOff = Math.Max(1, contentH - viewH);
+            int track = Math.Max(1, viewH - thumbH);
+            int y = (int)((long)Offset * track / maxOff);
+            return new Rectangle(0, y, BarW, thumbH);
+        }
+        void PaintBar(object sender, PaintEventArgs e)
+        {
+            if (Inner.Height <= ClientSize.Height) return;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush track = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
+                g.FillRectangle(track, 2, 0, 2, bar.Height);
+            Rectangle tr = ThumbRect();
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                int r = 3;
+                p.AddArc(tr.X, tr.Y, r * 2, r * 2, 180, 90);
+                p.AddArc(tr.Right - r * 2, tr.Y, r * 2, r * 2, 270, 90);
+                p.AddArc(tr.Right - r * 2, tr.Bottom - r * 2, r * 2, r * 2, 0, 90);
+                p.AddArc(tr.X, tr.Bottom - r * 2, r * 2, r * 2, 90, 90);
+                p.CloseFigure();
+                using (SolidBrush b = new SolidBrush(dragging ? Palette.Accent : Palette.LineStrong))
+                    g.FillPath(b, p);
+            }
+        }
+        void BarMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            Rectangle tr = ThumbRect();
+            if (tr.Contains(e.Location))
+            {
+                dragging = true;
+                dragStartY = e.Y;
+                dragStartOffset = Offset;
+                bar.Invalidate();
+            }
+            else
+            {
+                int viewH = ClientSize.Height;
+                int contentH = Math.Max(1, Inner.Height);
+                int thumbH = tr.Height;
+                int track = Math.Max(1, viewH - thumbH);
+                int targetY = Math.Max(0, Math.Min(track, e.Y - thumbH / 2));
+                Offset = (int)((long)targetY * Math.Max(0, contentH - viewH) / track);
+                Clamp();
+            }
+        }
+        void BarMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!dragging) return;
+            int viewH = ClientSize.Height;
+            int contentH = Math.Max(1, Inner.Height);
+            int maxOff = Math.Max(0, contentH - viewH);
+            int thumbH = ThumbRect().Height;
+            int track = Math.Max(1, viewH - thumbH);
+            Offset = dragStartOffset + (int)((long)(e.Y - dragStartY) * maxOff / track);
             Clamp();
         }
     }
@@ -208,6 +288,9 @@ namespace Meddle48
         string lastResolvedAsar;
         bool suppressPathLog;
         volatile bool isBusy;
+        System.Windows.Forms.Timer statusTimer;
+        string lastPatchCacheKey;
+        bool lastPatchCacheVal;
 
         const int W = 1125, H = 875;
 
@@ -215,6 +298,8 @@ namespace Meddle48
         {
             Fonts.Init();
             Text = "Meddle";
+            ShowInTaskbar = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(W, H);
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Palette.Bg;
@@ -245,6 +330,10 @@ namespace Meddle48
                 AddLog("Error", "Medal install not found. Browse to your Medal folder.");
             }
             RefreshStatus();
+
+            statusTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+            statusTimer.Tick += delegate { if (!isBusy && !IsDisposed) RefreshStatus(); };
+            statusTimer.Start();
         }
 
         void SetRoundedRegion()
@@ -434,11 +523,19 @@ namespace Meddle48
             int y = 16;
             foreach (PatchDef p in Patches.All)
             {
-                CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7) };
+                CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7), Checked = p.DefaultOn };
                 toggles[p.Id] = sw;
                 featuresInner.Controls.Add(sw);
-                Label name = MkLabel(p.Name, 11f, FontStyle.Bold, Palette.Text, 34, y, 700); name.AutoSize = true; featuresInner.Controls.Add(name);
-                Panel sep = new Panel { Location = new Point(34, y + 32), Size = new Size(700, 1), BackColor = PipelineLine() };
+                Label name = MkLabel(p.Name, 11f, FontStyle.Bold, p.Risky ? Palette.Warn : Palette.Text, 34, y, 700);
+                name.AutoSize = true;
+                featuresInner.Controls.Add(name);
+                if (p.Risky)
+                {
+                    Label badge = MkLabel("RISKY · use at your own risk (off by default)", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
+                    badge.AutoSize = true;
+                    featuresInner.Controls.Add(badge);
+                }
+                Panel sep = new Panel { Location = new Point(34, y + 32), Size = new Size(690, 1), BackColor = PipelineLine() };
                 featuresInner.Controls.Add(sep);
                 y += 40;
             }
@@ -476,9 +573,15 @@ namespace Meddle48
             try
             {
                 if (Engine.AsarPath == null || !File.Exists(Engine.BackupPath)) return false;
+                FileInfo curInfo = new FileInfo(Engine.AsarPath);
+                FileInfo bakInfo = new FileInfo(Engine.BackupPath);
+                string key = Engine.AsarPath + "|" + curInfo.Length + "|" + curInfo.LastWriteTimeUtc.Ticks + "|" + bakInfo.Length + "|" + bakInfo.LastWriteTimeUtc.Ticks;
+                if (key == lastPatchCacheKey) return lastPatchCacheVal;
                 string cur = AsarArchive.HexSha256(File.ReadAllBytes(Engine.AsarPath));
                 string bak = AsarArchive.HexSha256(File.ReadAllBytes(Engine.BackupPath));
-                return cur != bak;
+                lastPatchCacheKey = key;
+                lastPatchCacheVal = cur != bak;
+                return lastPatchCacheVal;
             }
             catch { return false; }
         }
@@ -525,8 +628,15 @@ namespace Meddle48
             base.OnFormClosing(e);
         }
 
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (!isBusy && !IsDisposed) RefreshStatus();
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (statusTimer != null) { statusTimer.Stop(); statusTimer.Dispose(); statusTimer = null; }
             Application.RemoveMessageFilter(this);
             base.OnFormClosed(e);
         }
