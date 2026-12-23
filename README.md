@@ -46,6 +46,9 @@ Tested on Medal 2651.753.1.
   lifted, so longer and higher-resolution clips can be published.
 - **Watermark toggle.** The author watermark switch in settings is
   available.
+- **Custom hotkey sounds.** The premium sound picker is open for clip,
+  bookmark, screenshot, session and notification alerts, including your
+  own mp3/wav files.
 - **Editor extras.** Editor options that were hidden behind the premium
   flag are opened.
 - **Cloud Sync as storage.** Library Cloud Sync uploads clips as Private
