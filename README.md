@@ -1,6 +1,8 @@
-# Meddle
+<p align="center">
+  <img src="framework/Assets/logo.png" width="72" alt="Meddle icon">
+</p>
 
-<img src="framework/Assets/logo.png" width="64" alt="Meddle icon">
+# Meddle
 
 A local patcher for the Medal desktop app on Windows. It opens the
 `app.asar` in your own install, unlocks the premium parts of the client
@@ -29,34 +31,34 @@ come from here. Don't run it.
 
 Tested on Medal 2651.753.1.
 
-- **Clean downloads** - clips download without the Medal watermark, in
+- **Clean downloads.** Clips download without the Medal watermark, in
   the resolutions the download dialog offers.
-- **No ads** - the ad slots in the app UI are hidden.
-- **Premium everywhere** - the sidebar upsell, billing page and profile
+- **No ads.** The ad slots in the app UI are hidden.
+- **Premium everywhere.** The sidebar upsell, billing page and profile
   screens show an active Premium plan, and a premium badge appears next
   to your name in your own client (profile, chat, premium hub). The
   badge is local view only.
-- **Profile backgrounds** - the picker shows every background as
+- **Profile backgrounds.** The picker shows every background as
   unlocked and saving one works.
-- **Screen recording upload** - screen recordings can be uploaded
+- **Screen recording upload.** Screen recordings can be uploaded
   instead of being kept on your PC only.
-- **Higher upload caps** - the client-side quality and length limits are
+- **Higher upload caps.** The client-side quality and length limits are
   lifted, so longer and higher-resolution clips can be published.
-- **Watermark toggle** - the author watermark switch in settings is
+- **Watermark toggle.** The author watermark switch in settings is
   available.
-- **Editor extras** - editor options that were hidden behind the premium
+- **Editor extras.** Editor options that were hidden behind the premium
   flag are opened.
-- **Cloud Sync as storage** - Library Cloud Sync uploads clips as Private
+- **Cloud Sync as storage.** Library Cloud Sync uploads clips as Private
   instead of the Cloud Backup tier the server refuses. Synced clips show
   up under Library → Uploaded and can be downloaded from there. The sync
   icon and the sidebar "Back up now" button hide once a clip is uploaded.
-- **Permanent share links** - Copy Link creates an Unlisted link instead
+- **Permanent share links.** Copy Link creates an Unlisted link instead
   of an expiring Ephemeral one, and copying a clip whose link was
   already expiring upgrades that same link. Shared clips stay in
   Uploaded.
-- **Private uploads** - anything that asks for cloud or library storage
+- **Private uploads.** Anything that asks for cloud or library storage
   is saved as Private, which avoids the 403 premium upload error.
-- **Private audience** - the clip page audience selector can set a clip
+- **Private audience.** The clip page audience selector can set a clip
   to Private; the post dialog only offers Public and Unlisted.
 
 Server-side features (storage quota, subtitle generation, achievements,

@@ -1,6 +1,6 @@
-// MedalPatcher48 - tiny framework-dependent (.NET Framework 4.8 in-box) WinForms build.
+// Meddle48 - tiny framework-dependent (.NET Framework 4.8 in-box) WinForms build.
 // Build: build.cmd  (csc.exe, references WinForms + Drawing only)
-// Headless verify: MedalPatcher.exe --selftest
+// Headless verify: Meddle.exe --selftest
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,9 +13,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using MedalPatcher;
+using Meddle;
 
-namespace MedalPatcher48
+namespace Meddle48
 {
     static class Palette
     {
@@ -213,7 +213,7 @@ namespace MedalPatcher48
         public MainForm()
         {
             Fonts.Init();
-            Text = "MedalPatcher";
+            Text = "Meddle";
             ClientSize = new Size(W, H);
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Palette.Bg;
@@ -236,7 +236,7 @@ namespace MedalPatcher48
                 suppressPathLog = false;
                 lastResolvedAsar = Engine.AsarPath;
                 AddLog("Success", "Medal directory found at '" + Engine.InstallRoot + "'");
-                AddLog("Info", IsPatched() ? "Medal is already patched — Patch rebuilds from the backup, Restore reverts." : "Ready for patching.");
+                AddLog("Info", IsPatched() ? "Medal is already patched. Patch rebuilds from the backup; Restore reverts." : "Ready for patching.");
             }
             else
             {
@@ -290,7 +290,7 @@ namespace MedalPatcher48
             }
             catch { }
             side.Controls.Add(logo);
-            Label brandT = MkLabel("MedalPatcher", 14f, FontStyle.Bold, Palette.Text, 88, 28, 195); brandT.AutoSize = true; side.Controls.Add(brandT);
+            Label brandT = MkLabel("Meddle", 14f, FontStyle.Bold, Palette.Text, 88, 28, 195); brandT.AutoSize = true; side.Controls.Add(brandT);
             Label ver = MkLabel("v1.0.0", 9f, FontStyle.Regular, Palette.Muted, 88, 56, 120); ver.Height = 34; side.Controls.Add(ver);
 
             Panel div = new Panel { Location = new Point(25, 92), Size = new Size(240, 1), BackColor = Palette.Line };
@@ -513,7 +513,7 @@ namespace MedalPatcher48
                 try
                 {
                     Engine.Patch(selected, LogCb, autoClose, source);
-                    AddLog("Info", "Done — launch Medal to test. Re-run after Medal updates.");
+                    AddLog("Info", "Done. Launch Medal to test, and re-run after Medal updates.");
                 }
                 catch (Exception ex) { AddLog("Error", ex.Message); }
                 finally { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
