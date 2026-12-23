@@ -2,146 +2,106 @@
   <img src="framework/Assets/logo.png" width="72" alt="Meddle icon">
 </p>
 
-# Meddle
+<h1 align="center">Meddle</h1>
 
-A local patcher for the Medal desktop app on Windows. It opens the
-`app.asar` in your own install, unlocks the premium parts of the client
-and changes a few library behaviors. It writes a backup first, so
-Restore puts everything back.
+<p align="center">
+  A local patcher for the Medal desktop app on Windows.<br>
+  Tested on Medal <code>2651.753.1</code>.
+</p>
 
-![The patcher window](docs/screenshot.png)
+<p align="center">
+  <img src="docs/screenshot.png" alt="Meddle window">
+</p>
 
-## No downloads here
+## What this is
 
-This repository has no exe and no releases. To get a build, fork it and
-run the **Build** workflow yourself, or compile it locally (see
-[Build](#build)).
+Meddle opens the `app.asar` file in your Medal install, turns on client-side premium features, and changes a few library options. It saves a backup before touching anything, so **Restore Original** always puts your files back.
 
-If you got an exe from a video, a mirror or a download site, it did not
-come from here. Don't run it.
+- Only edits files inside your Medal install folder (`app.asar` and its unpacked folder).
+- Runs completely offline. No telemetry, no auto-updater, no servers.
+- Medal itself still connects to Medal's servers as normal.
 
-## What it touches
+## No downloads
 
-- Only files inside your Medal install folder (`app.asar` and its
-  unpacked folder) plus the backup written next to them.
-- No telemetry, no update check, no server of its own.
-- Medal itself stays an online app; the patcher doesn't change that.
+This repo has no `.exe` and no releases page. Build it yourself using GitHub Actions or on your own PC.
 
-## What it does
+If someone gave you a prebuilt exe from a video, link, or mirror, it did not come from here. Don't run it.
 
-Tested on Medal 2651.753.1.
+## Features
 
-- **Clean downloads.** Clips download without the Medal watermark, in
-  the resolutions the download dialog offers.
-- **No ads.** The ad slots in the app UI are hidden.
-- **Premium everywhere.** The sidebar upsell, billing page and profile
-  screens show an active Premium plan, and a premium badge appears next
-  to your name in your own client (profile, chat, premium hub). The
-  badge is local view only.
-- **Profile backgrounds.** The picker shows every background as
-  unlocked and saving one works.
-- **Screen recording upload.** Screen recordings can be uploaded
-  instead of being kept on your PC only.
-- **Higher upload caps.** The client-side quality and length limits are
-  lifted, so longer and higher-resolution clips can be published.
-- **Watermark toggle.** The author watermark switch in settings is
-  available.
-- **Custom hotkey sounds.** The premium sound picker is open for clip,
-  bookmark, screenshot, session and notification alerts, including your
-  own mp3/wav files.
-- **Editor extras.** Editor options that were hidden behind the premium
-  flag are opened.
-- **Cloud Sync as storage (risky, off by default).** Library Cloud Sync
-  uploads clips as Private instead of the Cloud Backup tier the server
-  refuses. Synced clips show up under Library → Uploaded and can be
-  downloaded from there. The sync icon and the sidebar "Back up now"
-  button hide once a clip is uploaded.
-- **Permanent share links.** Copy Link creates an Unlisted link instead
-  of an expiring Ephemeral one, and copying a clip whose link was
-  already expiring upgrades that same link. Shared clips stay in
-  Uploaded.
-- **Private uploads (risky, off by default).** Anything that asks for
-  cloud or library storage is saved as Private, which avoids the 403
-  premium upload error.
-- **Private audience.** The clip page audience selector can set a clip
-  to Private; the post dialog only offers Public and Unlisted.
+**Included by default**
+- **Clean downloads** — Downloads clips without the Medal watermark in the resolutions the dialog offers.
+- **No ads** — Hides ad slots in the app.
+- **Premium UI** — Shows an active Premium plan on the sidebar, billing page, and profile, plus a local-only badge next to your name (profile, chat, hub).
+- **Profile backgrounds** — Unlocks every background in the picker.
+- **Screen recording uploads** — Removes the local block on uploading screen recordings.
+- **Higher upload limits** — Lifts client-side length, resolution, and frame rate limits.
+- **Watermark toggle** — Enables the author watermark switch in settings.
+- **Custom hotkey sounds** — Opens the sound picker for clip, bookmark, screenshot, session, and notification alerts (including your own mp3/wav files).
+- **Editor extras** — Opens editor options normally hidden behind the premium flag.
+- **Permanent share links** — Copy Link creates an Unlisted link instead of an expiring one, and copying an expiring link upgrades it.
+- **Private audience** — Adds a Private option to the clip page audience picker.
 
-> **Warning — Cloud Private Upload:** The cloud/private upload patches
-> (`Private Uploads`, `Cloud Button → Private`, `Cloud Sync Uploads as
-> Private`, and `Cloud Sync Eligibility Query`) rewrite how uploads are
-> sent to Medal's servers. They are **risky** and **turned off by
-> default** in the patcher — enable them only at your own risk.
+**Off by default (risky)**
 
-Server-side features (storage quota, subtitle generation, achievements,
-the recorder token) are not touched and still come from Medal.
+> **Warning:** The cloud/private upload patches (`Private Uploads`, `Cloud Button → Private`, `Cloud Sync Uploads as Private`, and `Cloud Sync Eligibility Query`) change how uploads are sent to Medal's servers. They are **turned off by default** because they are risky. Only turn them on at your own risk.
 
-## FAQ
-
-**Do I need the backup?** Yes. Medal replaces `app.asar` when it
-updates, and the backup is what Restore uses.
-
-**Will it work after a Medal update?** Not until the patcher is updated
-for that version. It checks every pattern before writing, so it stops
-with an error instead of leaving a half-patched install.
-
-**Why does Windows warn about the exe?** It is unsigned and swaps files
-in another app's folder, which is exactly what SmartScreen is suspicious
-of. The source is here; build it yourself if you don't trust a build.
-
-**Can I use a build from someone else?** Treat it as untrusted. This
-repo can't verify or support third-party builds.
-
-**Does it need internet?** No. The patcher only reads and writes local
-files.
+**Not changed**
+- Anything enforced on Medal's servers (storage quota, subtitles, achievements, recorder token) still comes from Medal.
 
 ## Build
 
-There is no exe in this repo and no release page. To get a binary you
-build it yourself.
-
-### From a fork
-
+### GitHub Actions (easiest)
 1. Fork this repo.
-2. In your fork open **Actions → Build**.
-3. Press **Run workflow** and wait for the run to finish.
-4. Download the `Meddle` artifact from the run.
+2. Open **Actions → Build**.
+3. Click **Run workflow**.
+4. Download the `Meddle` artifact when it finishes.
 
-The workflow only runs when you start it; nothing builds on push.
+The workflow only runs when you trigger it manually.
 
-### Locally
-
-You need the .NET Framework compiler that ships with Windows.
+### Local build
+Uses the .NET Framework compiler that comes with Windows 10/11:
 
 ```powershell
 cd framework
 .\build.cmd
 ```
 
-That writes `framework\Meddle.exe` (under 100 KB).
+This creates `framework\Meddle.exe` (under 100 KB).
 
-## Use
+## How to use
 
-Run the exe, pick the features, hit **Patch Medal**. It closes Medal,
-backs up the original asar next to the installed one, patches it and
-verifies the rebuild. **Restore Original** puts the backup back.
+1. Open `Meddle.exe`.
+2. Pick the patches you want.
+3. Click **Patch Medal**.
 
-For a headless check:
+It closes Medal, backs up `app.asar`, applies the patches, and checks the result before replacing the file. Click **Restore Original** to undo everything.
+
+For a headless test (no window, writes `selftest.log` next to the exe):
 
 ```powershell
 Meddle.exe --selftest
 ```
 
-It writes `selftest.log` next to the exe and opens no window.
+## Quick FAQ
 
-## Layout
+| Question | Answer |
+| --- | --- |
+| **Do I need the backup?** | Yes. **Restore Original** uses it to revert your install. |
+| **What happens after a Medal update?** | Medal replaces `app.asar`. Patch again after updating. If patterns changed, Meddle stops with an error instead of breaking your install. |
+| **Why does Windows SmartScreen warn?** | The exe is unsigned and edits another app's files. Build it from source if you want to be sure what you're running. |
+| **Does it need internet?** | No. It only reads and writes local files. |
 
-| Path | What it is |
-|-|-|
-| `framework/Program48.cs` | WinForms UI |
-| `framework/Core.cs` | asar reader/writer, patch list, and patch engine |
+## Files
+
+| Path | What it does |
+| --- | --- |
+| `framework/Program48.cs` | App window, scrollbars, live status, taskbar icon |
+| `framework/Core.cs` | ASAR reader/writer, patch list, patch engine |
+| `framework/build.cmd` | Build script for `csc.exe` |
+| `framework/Assets/logo.png` | App icon PNG |
+| `framework/Meddle.ico` | Exe and taskbar icon |
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE).
-
-Not affiliated with Medal. It only touches your local copy.
+MIT — see [LICENSE](LICENSE). Not affiliated with Medal.
