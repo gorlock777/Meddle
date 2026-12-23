@@ -6,3 +6,5 @@ publish*/
 selftest.log
 *.pdb
 .vs/
+
+Meddle.exe

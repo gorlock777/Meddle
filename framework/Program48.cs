@@ -220,6 +220,7 @@ namespace Meddle48
             StartPosition = FormStartPosition.CenterScreen;
             Font = Fonts.F(11f, FontStyle.Regular);
             DoubleBuffered = true;
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             SetRoundedRegion();
 
             BuildSidebar();

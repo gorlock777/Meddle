@@ -6,3 +6,4 @@ set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
   /resource:Assets\logo.png,logo.png ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   Program48.cs Core.cs
+if exist Meddle.exe copy /Y Meddle.exe ..\Meddle.exe >nul
