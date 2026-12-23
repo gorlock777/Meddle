@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using Meddle;
+using MedalPatcher;
 
 namespace Meddle48
 {
@@ -207,6 +207,7 @@ namespace Meddle48
         public List<string> logLines = new List<string>();
         string lastResolvedAsar;
         bool suppressPathLog;
+        volatile bool isBusy;
 
         const int W = 1125, H = 875;
 
@@ -286,7 +287,7 @@ namespace Meddle48
             {
                 using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
                 {
-                    if (s != null) { byte[] buf = new byte[s.Length]; s.Read(buf, 0, buf.Length); using (MemoryStream ms = new MemoryStream(buf)) logo.Image = new Bitmap(Image.FromStream(ms)); }
+                    if (s != null) { using (MemoryStream ms = new MemoryStream()) { s.CopyTo(ms); ms.Position = 0; using (Image tmpImg = Image.FromStream(ms)) logo.Image = new Bitmap(tmpImg); } }
                 }
             }
             catch { }
@@ -315,7 +316,11 @@ namespace Meddle48
             side.Controls.Add(btnRestore);
             btnLaunch = MkGhost("Launch Medal", 25, 756, 240, 42, delegate (object s2, EventArgs e2)
             {
-                if (Engine.ExePath != null && File.Exists(Engine.ExePath)) { Process.Start(Engine.ExePath); AddLog("Info", "Launching Medal..."); RefreshStatus(); }
+                if (Engine.ExePath != null && File.Exists(Engine.ExePath))
+                {
+                    try { Process.Start(Engine.ExePath); AddLog("Info", "Launching Medal..."); RefreshStatus(); }
+                    catch (Exception ex) { AddLog("Error", "Could not launch Medal: " + ex.Message); }
+                }
             }, Palette.Side);
             side.Controls.Add(btnLaunch);
 
@@ -366,7 +371,7 @@ namespace Meddle48
             btnClose.MouseLeave += delegate { btnClose.ForeColor = Palette.Muted; };
             btnClose.Click += delegate { Close(); };
             top.Controls.Add(btnClose);
-            foreach (Control c in top.Controls) c.MouseDown += TopDrag;
+            foreach (Control c in top.Controls) if (!(c is Button)) c.MouseDown += TopDrag;
             top.MouseDown += TopDrag;
 
             // install path
@@ -443,7 +448,15 @@ namespace Meddle48
 
         void AddLog(string type, string message)
         {
-            if (InvokeRequired) { BeginInvoke(new Action<string, string>(AddLog), type, message); return; }
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                if (!IsHandleCreated) return;
+                try { BeginInvoke(new Action<string, string>(AddLog), type, message); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+                return;
+            }
             Color fg = Palette.Muted;
             if (type == "Success") fg = Palette.Success;
             else if (type == "Warn") fg = Palette.Warn;
@@ -495,9 +508,27 @@ namespace Meddle48
 
         void SetBusy(bool busy)
         {
+            isBusy = busy;
             btnPatch.Enabled = !busy;
             btnPatch.Text = busy ? "Patching…" : "Patch Medal";
             btnRestore.Enabled = !busy && File.Exists(Engine.BackupPath);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (isBusy)
+            {
+                e.Cancel = true;
+                AddLog("Warn", "Please wait for the current operation to finish before closing.");
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Application.RemoveMessageFilter(this);
+            base.OnFormClosed(e);
         }
 
         void RunPatch()
@@ -517,7 +548,15 @@ namespace Meddle48
                     AddLog("Info", "Done. Launch Medal to test, and re-run after Medal updates.");
                 }
                 catch (Exception ex) { AddLog("Error", ex.Message); }
-                finally { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+                finally
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        try { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+                        catch (ObjectDisposedException) { }
+                        catch (InvalidOperationException) { }
+                    }
+                }
             });
         }
         bool autoCloseToggleChecked() { return autoClose.Checked; }
@@ -530,7 +569,15 @@ namespace Meddle48
             {
                 try { Engine.Restore(LogCb, ac); }
                 catch (Exception ex) { AddLog("Error", ex.Message); }
-                finally { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+                finally
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        try { BeginInvoke(new Action(delegate { SetBusy(false); RefreshStatus(); })); }
+                        catch (ObjectDisposedException) { }
+                        catch (InvalidOperationException) { }
+                    }
+                }
             });
         }
 

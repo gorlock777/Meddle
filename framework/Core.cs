@@ -245,7 +245,8 @@ namespace MedalPatcher
             {
                 JObj node = nodeByPath[f.Path];
                 bool unpacked = JX.Get(node, "unpacked") is JBool && ((JBool)JX.Get(node, "unpacked")).V;
-                if (unpacked) continue;
+                bool isLink = JX.Get(node, "link") is JStr;
+                if (unpacked || isLink) continue;
                 byte[] content;
                 if (patchedContents != null && patchedContents.ContainsKey(f.Path)) content = patchedContents[f.Path];
                 else content = GetContent(f);
@@ -489,7 +490,7 @@ namespace MedalPatcher
             foreach (Process p in ps) try { p.Kill(); } catch { }
             foreach (Process p in es) try { p.Kill(); } catch { }
             Thread.Sleep(2500);
-            return Process.GetProcessesByName("Medal").Length == 0;
+            return Process.GetProcessesByName("Medal").Length == 0 && Process.GetProcessesByName("MedalEncoder").Length == 0;
         }
         static void CopyDir(string src, string dst)
         {
@@ -511,29 +512,36 @@ namespace MedalPatcher
             int count;
             byte[] rebuilt = arc.Rebuild(patched, out count);
             string tmp = AsarPath + ".patched-tmp";
-            File.WriteAllBytes(tmp, rebuilt);
-            AsarArchive verify = AsarArchive.Load(tmp);
-            if (verify.Files.Count != arc.Files.Count) throw new Exception("verify failed: entry count changed");
-            foreach (KeyValuePair<string, byte[]> kv in patched)
+            string hash;
+            try
             {
-                AsarFile f = null;
-                foreach (AsarFile cand in verify.Files) if (cand.Path == kv.Key) { f = cand; break; }
-                byte[] back = verify.GetContent(f);
-                if (back.Length != kv.Value.Length) throw new Exception("verify failed: size mismatch for " + kv.Key);
+                File.WriteAllBytes(tmp, rebuilt);
+                AsarArchive verify = AsarArchive.Load(tmp);
+                if (verify.Files.Count != arc.Files.Count) throw new Exception("verify failed: entry count changed");
+                foreach (KeyValuePair<string, byte[]> kv in patched)
+                {
+                    AsarFile f = null;
+                    foreach (AsarFile cand in verify.Files) if (cand.Path == kv.Key) { f = cand; break; }
+                    byte[] back = verify.GetContent(f);
+                    if (back.Length != kv.Value.Length) throw new Exception("verify failed: size mismatch for " + kv.Key);
+                }
+                log("Info", "Rebuilt archive verified (" + count + " entries). Installing...");
+                if (!File.Exists(BackupPath))
+                {
+                    File.Copy(AsarPath, BackupPath, false);
+                    string unpackedSrc = Path.Combine(ResDir, "app.asar.unpacked");
+                    string unpackedDst = unpackedSrc + ".pre-patch-backup";
+                    if (Directory.Exists(unpackedSrc) && !Directory.Exists(unpackedDst)) CopyDir(unpackedSrc, unpackedDst);
+                    log("Info", "Backup written: app.asar.pre-patch-backup");
+                }
+                File.Copy(tmp, AsarPath, true);
+                hash = AsarArchive.HexSha256(File.ReadAllBytes(AsarPath));
+                log("Success", "Patched ASAR installed. sha256=" + hash);
             }
-            log("Info", "Rebuilt archive verified (" + count + " entries). Installing...");
-            if (!File.Exists(BackupPath))
+            finally
             {
-                File.Copy(AsarPath, BackupPath, false);
-                string unpackedSrc = Path.Combine(ResDir, "app.asar.unpacked");
-                string unpackedDst = unpackedSrc + ".pre-patch-backup";
-                if (Directory.Exists(unpackedSrc) && !Directory.Exists(unpackedDst)) CopyDir(unpackedSrc, unpackedDst);
-                log("Info", "Backup written: app.asar.pre-patch-backup");
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
-            File.Copy(tmp, AsarPath, true);
-            File.Delete(tmp);
-            string hash = AsarArchive.HexSha256(File.ReadAllBytes(AsarPath));
-            log("Success", "Patched ASAR installed. sha256=" + hash);
             return hash;
         }
         public static string Restore(Action<string, string> log, bool autoClose)
@@ -681,20 +689,27 @@ namespace MedalPatcher
                 int count;
                 byte[] rebuilt = arc.Rebuild(patched, out count);
                 string tmp = Path.Combine(Path.GetTempPath(), "medal-patcher-selftest.asar");
-                File.WriteAllBytes(tmp, rebuilt);
-                AsarArchive verify = AsarArchive.Load(tmp);
-                log("Info", "rebuilt entries: " + verify.Files.Count + " bytes: " + rebuilt.Length);
-                if (verify.Files.Count != arc.Files.Count) throw new Exception("entry count mismatch");
-                foreach (KeyValuePair<string, byte[]> kv in patched)
+                try
                 {
-                    AsarFile f = null;
-                    foreach (AsarFile cand in verify.Files) if (cand.Path == kv.Key) { f = cand; break; }
-                    if (f == null) throw new Exception("missing in rebuilt: " + kv.Key);
-                    byte[] back = verify.GetContent(f);
-                    if (back.Length != kv.Value.Length) throw new Exception("size mismatch: " + kv.Key);
-                    log("Success", "verified: " + kv.Key + " (" + back.Length + " bytes)");
+                    File.WriteAllBytes(tmp, rebuilt);
+                    AsarArchive verify = AsarArchive.Load(tmp);
+                    log("Info", "rebuilt entries: " + verify.Files.Count + " bytes: " + rebuilt.Length);
+                    if (verify.Files.Count != arc.Files.Count) throw new Exception("entry count mismatch");
+                    foreach (KeyValuePair<string, byte[]> kv in patched)
+                    {
+                        AsarFile f = null;
+                        foreach (AsarFile cand in verify.Files) if (cand.Path == kv.Key) { f = cand; break; }
+                        if (f == null) throw new Exception("missing in rebuilt: " + kv.Key);
+                        byte[] back = verify.GetContent(f);
+                        if (back.Length != kv.Value.Length) throw new Exception("size mismatch: " + kv.Key);
+                        log("Success", "verified: " + kv.Key + " (" + back.Length + " bytes)");
+                    }
+                    log("Success", "SELFTEST PASS");
                 }
-                log("Success", "SELFTEST PASS");
+                finally
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
             }
             catch (Exception ex)
             {
