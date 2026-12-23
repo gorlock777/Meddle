@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace MedalPatcher
@@ -298,14 +299,144 @@ namespace MedalPatcher
         }
     }
 
+    // ---------------- structural JS cursor (Wand-Enhancer style) ----------------
+    class JsEdit
+    {
+        public int Start, Length;
+        public string Replacement;
+        public JsEdit(int start, int length, string replacement)
+        { Start = start; Length = length; Replacement = replacement; }
+        public string ApplyTo(string s)
+        { return s.Substring(0, Start) + Replacement + s.Substring(Start + Length); }
+    }
+
+    class JsCursor
+    {
+        const string RegexPrecedingChars = "(,=:[!&|?{};+-*%~^<>";
+        static readonly HashSet<string> RegexPrecedingKeywords = new HashSet<string>(StringComparer.Ordinal)
+        { "return","typeof","instanceof","in","of","new","delete","void","throw","case","do","else","yield","await" };
+
+        public readonly string Text;
+        public JsCursor(string text) { Text = text; }
+
+        public int IndexOf(string value, int from)
+        { return from >= Text.Length ? -1 : Text.IndexOf(value, from, StringComparison.Ordinal); }
+
+        public int LastIndexOf(string value, int from)
+        { return from < 0 ? -1 : Text.LastIndexOf(value, Math.Min(from, Text.Length - 1), StringComparison.Ordinal); }
+
+        public string Slice(int start, int end)
+        {
+            if (start < 0) start = 0;
+            if (end > Text.Length) end = Text.Length;
+            if (end <= start) return "";
+            return Text.Substring(start, end - start);
+        }
+
+        public Match FindInWindow(string pattern, int center, int before, int after)
+        {
+            int start = Math.Max(0, center - before);
+            int end = Math.Min(Text.Length, center + after);
+            Match m = Regex.Match(Text.Substring(start, end - start), pattern);
+            return m.Success ? m : null;
+        }
+
+        public JsEdit ReplaceInWindow(string pattern, int center, int before, int after, Func<Match, string> build)
+        {
+            int start = Math.Max(0, center - before);
+            int end = Math.Min(Text.Length, center + after);
+            string win = Text.Substring(start, end - start);
+            MatchCollection ms = Regex.Matches(win, pattern);
+            if (ms.Count != 1)
+                throw new Exception("expected 1 structural match near anchor, found " + ms.Count);
+            Match m = ms[0];
+            return new JsEdit(start + m.Index, m.Length, build(m));
+        }
+
+        public int MatchClose(int openIndex)
+        {
+            char open = Text[openIndex];
+            char close = open == '{' ? '}' : (open == '(' ? ')' : ']');
+            int depth = 0;
+            for (int i = openIndex; i < Text.Length;)
+            {
+                char c = Text[i];
+                if (c == open) { depth++; i++; }
+                else if (c == close) { if (--depth == 0) return i; i++; }
+                else i = SkipToken(i);
+            }
+            return -1;
+        }
+
+        int SkipToken(int i)
+        {
+            char c = Text[i];
+            if (c == '"' || c == '\'' || c == '`') return SkipString(i, c);
+            if (c != '/' || i + 1 >= Text.Length) return i + 1;
+            char n = Text[i + 1];
+            if (n == '/') { int e = Text.IndexOf('\n', i); return e < 0 ? Text.Length : e + 1; }
+            if (n == '*') { int e = Text.IndexOf("*/", i + 2, StringComparison.Ordinal); return e < 0 ? Text.Length : e + 2; }
+            return StartsRegexLiteral(i) ? SkipRegexLiteral(i) : i + 1;
+        }
+
+        int SkipString(int i, char quote)
+        {
+            for (int k = i + 1; k < Text.Length; k++)
+            {
+                char c = Text[k];
+                if (c == '\\') k++;
+                else if (c == quote) return k + 1;
+                else if (quote == '`' && c == '$' && k + 1 < Text.Length && Text[k + 1] == '{')
+                { int end = MatchClose(k + 1); k = end < 0 ? Text.Length : end; }
+            }
+            return Text.Length;
+        }
+
+        int SkipRegexLiteral(int i)
+        {
+            bool inClass = false;
+            for (int k = i + 1; k < Text.Length; k++)
+            {
+                char c = Text[k];
+                if (c == '\\') k++;
+                else if (c == '[') inClass = true;
+                else if (c == ']') inClass = false;
+                else if (c == '\n') return i + 1;
+                else if (c == '/' && !inClass) return k + 1;
+            }
+            return Text.Length;
+        }
+
+        bool StartsRegexLiteral(int i)
+        {
+            int prev = i - 1;
+            while (prev >= 0 && char.IsWhiteSpace(Text[prev])) prev--;
+            if (prev < 0 || RegexPrecedingChars.IndexOf(Text[prev]) >= 0) return true;
+            if (!IsIdent(Text[prev])) return false;
+            int s = prev;
+            while (s >= 0 && IsIdent(Text[s])) s--;
+            if (s >= 0 && Text[s] == '.') return false;
+            return RegexPrecedingKeywords.Contains(Text.Substring(s + 1, prev - s));
+        }
+
+        static bool IsIdent(char c) { return char.IsLetterOrDigit(c) || c == '_' || c == '$'; }
+    }
+
     // ---------------- patches ----------------
     class PatchDef
     {
-        public string Id, Name, Desc, File, Old, New;
+        public string Id, Name, Desc;
+        public string[] FileHints, SearchHints;
+        public Func<JsCursor, JsEdit[]> Locate;
         public bool DefaultOn, Risky;
-        public PatchDef(string id, string name, string desc, string file, string oldStr, string newStr, bool defaultOn = true, bool risky = false)
-        { Id = id; Name = name; Desc = desc; File = file; Old = oldStr; New = newStr; DefaultOn = defaultOn; Risky = risky; }
+        public PatchDef(string id, string name, string desc, string[] fileHints, string[] searchHints, Func<JsCursor, JsEdit[]> locate, bool defaultOn = true, bool risky = false)
+        {
+            Id = id; Name = name; Desc = desc;
+            FileHints = fileHints; SearchHints = searchHints; Locate = locate;
+            DefaultOn = defaultOn; Risky = risky;
+        }
     }
+
     static class Patches
     {
         public static readonly string PremiumIcon = "https://cdn.medal.tv/assets/img/premium/badges/premium_1color_16x16.svg";
@@ -314,117 +445,471 @@ namespace MedalPatcher
             "{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\"}";
         public static readonly string SynthRoleChat =
             "{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\"}";
+        const string AllCaps = "downloadWithoutWatermark:!0,viewContentViewers:!0,screenRecording:!0,uploadScreenRecordings:!0,animatedUserThumbnail:!0,watermarkDisableable:!0,priorityChatSupport:!0,autoUploads:!0,uploadedContentMaxDurationSeconds:86400,uploadedContentMaxResolution:7680,uploadedContentMaxFrameRate:240,skipAds:!0,uploadImportedClips:!0";
+        const string Ident = @"[A-Za-z_$][\w$]*";
+
+        static readonly Regex LocaleChunkRe = new Regex(@"^chunks/(renderer|overlay)-(ach_UG|ar_SA|bg_BG|da_DK|de_DE|el_GR|en|es_ES|fi_FI|fr_FR|hi_IN|id_ID|it_IT|ja_JP|ko_KR|lt_LT|nl_NL|pl_PL|pt_BR|ro_RO|ru_RU|sv_SE|tr_TR|uk_UA|vi_VN|zh_CN|zh_TW)(\.\d+)?\.js$", RegexOptions.Compiled);
+
+        static string _lastLinkPrivacyFn;
+        static string _lastPrivacyEnum;
+
+        static string FindLinkPrivacyFn(JsCursor c)
+        {
+            if (!string.IsNullOrEmpty(_lastLinkPrivacyFn)) return _lastLinkPrivacyFn;
+            int idx = c.IndexOf("first-use-and-sharing-overhaul", 0);
+            while (idx >= 0)
+            {
+                Match m = c.FindInWindow(@"function (" + Ident + @")\(([A-Za-z_$][\w$]*)\)\{return " + Ident + @"\.getLdFlag\(""first-use-and-sharing-overhaul"",!1\)===!0&&!" + Ident + @"\(\2\)\?" + Ident + @"\.UNLISTED:" + Ident + @"\.EPHEMERAL\}", idx, 120, 120);
+                if (m != null) return m.Groups[1].Value;
+                idx = c.IndexOf("first-use-and-sharing-overhaul", idx + 1);
+            }
+            int pcIdx = c.IndexOf("\"privacy change\"", 0);
+            if (pcIdx >= 0)
+            {
+                Match m2 = c.FindInWindow(@",(" + Ident + @")\(" + Ident + @"\)," + Ident + @"\),", pcIdx, 60, 0);
+                if (m2 != null) return m2.Groups[1].Value;
+            }
+            return null;
+        }
+
         public static List<PatchDef> All = new List<PatchDef>
         {
             new PatchDef("premiumui","Premium UI Unlock","userHasPremium() always true — unlocks premium-gated UI everywhere",
-                "chunks/renderer-subscription.js",
-                "I=e=>e?.premiumType===n.PREMIUM_TIER_1", "I=e=>!0"),
+                null, new string[] { ".PREMIUM_TIER_1" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("premiumType===", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"(" + Ident + @")=(" + Ident + @")=>\2\?\.premiumType===" + Ident + @"\.PREMIUM_TIER_1", idx, 30, 60);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @")=>\2\?\.premiumType===" + Ident + @"\.PREMIUM_TIER_1", idx, 30, 60,
+                            delegate(Match x) { return x.Groups[1].Value + "=" + x.Groups[2].Value + "=>!0"; }) };
+                        idx = c.IndexOf("premiumType===", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("caps","Capabilities Injection","All 13 server capabilities set true — quality caps, ad skip, watermark flags",
-                "chunks/renderer-useUserCapabilities.js",
-                "return{capabilities:i??n,isLoading:s||d,isError:t}", "return{capabilities:{...(i??n),downloadWithoutWatermark:!0,viewContentViewers:!0,screenRecording:!0,uploadScreenRecordings:!0,animatedUserThumbnail:!0,watermarkDisableable:!0,priorityChatSupport:!0,autoUploads:!0,uploadedContentMaxDurationSeconds:86400,uploadedContentMaxResolution:7680,uploadedContentMaxFrameRate:240,skipAds:!0,uploadImportedClips:!0},isLoading:s||d,isError:t}"),
+                null, new string[] { "return{capabilities:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("return{capabilities:", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"return\{capabilities:(" + Ident + @"\?\?" + Ident + @"),isLoading:([^,]+),isError:([^}]+)\}", idx, 4, 120,
+                        delegate(Match m) { return "return{capabilities:{...(" + m.Groups[1].Value + ")," + AllCaps + "},isLoading:" + m.Groups[2].Value + ",isError:" + m.Groups[3].Value + "}"; }) };
+                }),
+
             new PatchDef("cleandl","Clean Downloads","Download modal offers the unwatermarked original",
-                "chunks/renderer-PremiumModalProvider.js",
-                "r=O()?.[U.DOWNLOAD_WITHOUT_WATERMARK]", "r=!0"),
+                null, new string[] { ".DOWNLOAD_WITHOUT_WATERMARK]" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf(".DOWNLOAD_WITHOUT_WATERMARK]", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=" + Ident + @"\(\)\?\.\[" + Ident + @"\.DOWNLOAD_WITHOUT_WATERMARK\]", idx, 40, 40,
+                        delegate(Match m) { return m.Groups[1].Value + "=!0"; }) };
+                }),
+
             new PatchDef("screenrec","Screen Recording Upload","Removes the local block that keeps screen recordings on your PC",
-                "main.min.js",
-                "a=A&&!!(await ir(\"userCapabilities\"))?.[sE.UPLOAD_SCREEN_RECORDINGS]", "a=!!A"),
+                new string[] { "main.min.js" }, new string[] { "userCapabilities", "UPLOAD_SCREEN_RECORDINGS" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("ir(\"userCapabilities\")", 0);
+                    if (idx < 0) idx = c.IndexOf("(\"userCapabilities\")", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @")&&!!\(await " + Ident + @"\(""userCapabilities""\)\)\?\.\[" + Ident + @"\.UPLOAD_SCREEN_RECORDINGS\]", idx, 40, 90,
+                        delegate(Match m) { return m.Groups[1].Value + "=!!" + m.Groups[2].Value; }) };
+                }),
+
             new PatchDef("backgrounds","Profile Backgrounds","Every background shown unlocked in the picker",
-                "chunks/renderer-dist.js",
-                "getUserBackgrounds:t.query({query:e=>`users/${e}/backgrounds`,transformResponse:e=>e.items??[]})", "getUserBackgrounds:t.query({query:e=>`users/${e}/backgrounds`,transformResponse:e=>(e.items??[]).map(r=>({...r,unlocked:!0}))})"),
+                null, new string[] { "getUserBackgrounds:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("getUserBackgrounds:", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"getUserBackgrounds:(" + Ident + @")\.query\(\{query:(" + Ident + @")=>`users/\$\{\2\}/backgrounds`,transformResponse:\2=>\2\.items\?\?\[\]\}\)", idx, 0, 140,
+                        delegate(Match m) { return "getUserBackgrounds:" + m.Groups[1].Value + ".query({query:" + m.Groups[2].Value + "=>`users/${" + m.Groups[2].Value + "}/backgrounds`,transformResponse:" + m.Groups[2].Value + "=>(" + m.Groups[2].Value + ".items??[]).map(r=>({...r,unlocked:!0}))})"; }) };
+                }),
+
             new PatchDef("billing","Billing Page Shows Premium","Subscription billing displays an active Medal Premium plan",
-                "chunks/renderer-dist.js",
-                "getPremiumSubscription:t.query({query:()=>\"premium/subscription\",providesTags:[\"PremiumSubscription\"]})", "getPremiumSubscription:t.query({query:()=>\"premium/subscription\",transformResponse:e=>({...e,premiumType:\"PREMIUM_TIER_1\",active:!0,endsAt:null,pastDue:!1,trialActive:!1,billingCycle:\"YEARLY\",paymentProcessor:\"PADDLE_BILLING\"}),providesTags:[\"PremiumSubscription\"]})"),
+                null, new string[] { "getPremiumSubscription:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("getPremiumSubscription:", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"getPremiumSubscription:(" + Ident + @")\.query\(\{query:\(\)=>""premium/subscription"",providesTags:\[""PremiumSubscription""\]\}\)", idx, 0, 130,
+                        delegate(Match m) { return "getPremiumSubscription:" + m.Groups[1].Value + ".query({query:()=>\"premium/subscription\",transformResponse:e=>({...e,premiumType:\"PREMIUM_TIER_1\",active:!0,endsAt:null,pastDue:!1,trialActive:!1,billingCycle:\"YEARLY\",paymentProcessor:\"PADDLE_BILLING\"}),providesTags:[\"PremiumSubscription\"]})"; }) };
+                }),
+
             new PatchDef("badgeprofile","Premium Badge — Your Profile","Crown flair on your own profile header (local view only)",
-                "chunks/renderer-ProfileBackground.js",
-                "(0,e.jsx)($o,{roles:s,size:18})", "(0,e.jsx)($o,{roles:i?[...s," + SynthRole + "]:s,size:18})"),
+                null, new string[] { "enter-username", "isUsersProfile:", "size:18" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("id:\"enter-username\"", 0);
+                    if (idx < 0) return null;
+                    int ownIdx = c.LastIndexOf("isUsersProfile:", idx);
+                    if (ownIdx < 0) throw new Exception("could not find isUsersProfile before enter-username");
+                    Match pm = c.FindInWindow(@"isUsersProfile:(" + Ident + @")", ownIdx, 0, 40);
+                    if (pm == null) throw new Exception("could not read isUsersProfile variable");
+                    string ownVar = pm.Groups[1].Value;
+                    return new JsEdit[] { c.ReplaceInWindow(@"\(0,(" + Ident + @")\.jsx\)\((" + Ident + @"),\{roles:(" + Ident + @"),size:18\}\)", idx, 0, 260,
+                        delegate(Match m) { return "(0," + m.Groups[1].Value + ".jsx)(" + m.Groups[2].Value + ",{roles:" + ownVar + "?[..." + m.Groups[3].Value + "," + SynthRole + "]:" + m.Groups[3].Value + ",size:18})"; }) };
+                }),
+
             new PatchDef("badgechat","Premium Badge — Chat","Premium flair next to your name on your own chat messages",
-                "chunks/renderer-MedalChat.js",
-                "Rs(x?.get(y?.userId)??[])", "Rs([...(x?.get(y?.userId)??[]),...y?.userId===o?.userId?[" + SynthRoleChat + "]:[]])"),
+                null, new string[] { "authorBadge:", "?.userId)??[])" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("?.get(", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"(" + Ident + @")\((" + Ident + @")\?\.get\((" + Ident + @")\?\.userId\)\?\?\[\]\)", idx, 20, 60);
+                        if (m != null) {
+                            // Prefer the exact call using o?.userId (self-check)
+                            string yVar = m.Groups[3].Value;
+                            return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")\((" + Ident + @")\?\.get\((" + Ident + @")\?\.userId\)\?\?\[\]\)", idx, 20, 60,
+                                delegate(Match x) { return x.Groups[1].Value + "([...(" + x.Groups[2].Value + "?.get(" + yVar + "?.userId)??[]),..." + yVar + "?.userId===o?.userId?[" + SynthRoleChat + "]:[]])"; }) };
+                        }
+                        idx = c.IndexOf("?.get(", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("badgechat2","Premium Badge — Chat Preview","Premium flair on the pending-message preview",
-                "chunks/renderer-MedalChat.js",
-                "authorBadge:Rs(rt.get(l?.userId)??[])", "authorBadge:Rs([...(rt.get(l?.userId)??[])," + SynthRoleChat + "])"),
+                null, new string[] { "authorBadge:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("authorBadge:", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"authorBadge:(" + Ident + @")\((" + Ident + @")\.get\((" + Ident + @")\?\.userId\)\?\?\[\]\)", idx, 0, 80);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"authorBadge:(" + Ident + @")\((" + Ident + @")\.get\((" + Ident + @")\?\.userId\)\?\?\[\]\)", idx, 0, 80,
+                            delegate(Match x) { return "authorBadge:" + x.Groups[1].Value + "([...(" + x.Groups[2].Value + ".get(" + x.Groups[3].Value + "?.userId)??[])," + SynthRoleChat + "])"; }) };
+                        idx = c.IndexOf("authorBadge:", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("badgehub","Premium Badge — Hub Header","Big badge artwork on the Premium hub header",
-                "chunks/renderer-Premium.js",
-                "M=s?.roles?s.roles.find(k=>k.id===\"DqWWsLN9b\"):null", "M=s?.roles?s.roles.find(k=>k.id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"),
+                new string[] { "chunks/renderer-Premium.js" }, new string[] { "DqWWsLN9b" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("DqWWsLN9b", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @")\?\.roles\?\2\.roles\.find\((" + Ident + @")=>\3\.id===""DqWWsLN9b""\):null", idx, 60, 40,
+                        delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "?.roles?" + m.Groups[2].Value + ".roles.find(" + m.Groups[3].Value + "=>" + m.Groups[3].Value + ".id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"; }) };
+                }),
+
             new PatchDef("no605","Private Uploads","Uploads that ask for library/cloud privacy are saved as Private (2) — avoids the 403 Premium error",
-                "main.min.js",
-                "n.privacy=LM(n.privacy);const i=LM(On.EPHEMERAL)", "n.privacy=(p=>p===3||p===4?2:p)(LM(n.privacy));const i=LM(On.EPHEMERAL)", false, true),
+                new string[] { "main.min.js" }, new string[] { ".EPHEMERAL" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf(".privacy=", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"(" + Ident + @")\.privacy=(" + Ident + @")\(\1\.privacy\);const (" + Ident + @")=\2\((" + Ident + @")\.EPHEMERAL\)", idx, 10, 90);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")\.privacy=(" + Ident + @")\(\1\.privacy\);const (" + Ident + @")=\2\((" + Ident + @")\.EPHEMERAL\)", idx, 10, 90,
+                            delegate(Match x) { return x.Groups[1].Value + ".privacy=(p=>p===3||p===4?2:p)(" + x.Groups[2].Value + "(" + x.Groups[1].Value + ".privacy));const " + x.Groups[3].Value + "=" + x.Groups[2].Value + "(" + x.Groups[4].Value + ".EPHEMERAL)"; }) };
+                        idx = c.IndexOf(".privacy=", idx + 1);
+                    }
+                    return null;
+                }, false, true),
+
             new PatchDef("cloudbutton","Cloud Button → Private","The per-clip Sync to Cloud button uploads as a Private (2) clip instead of the refused cloud-backup tier",
-                "renderer.min.js",
-                "onClick:()=>T({privacy:ht.CLOUD_BACKUP}),disabled:a||!b||W", "onClick:()=>T({privacy:ht.PRIVATE}),disabled:a||!b||W", false, true),
+                null, new string[] { "uploaded new content for cloud sync" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("uploaded new content for cloud sync", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"!([A-Za-z_$][\w$]*)&&([A-Za-z_$][\w$]*)\?\(await MedalIPC\.enqueueUpload\(([A-Za-z_$][\w$]*),\{privacy:([A-Za-z_$][\w$]*)\.CLOUD_BACKUP,priority:!0\}\),await ([A-Za-z_$][\w$]*)\(\[\3\],1,\{\},([A-Za-z_$][\w$]*)\),console\.log\(""uploaded new content for cloud sync""\)\):\(await ([A-Za-z_$][\w$]*)\(\4\.CLOUD_BACKUP\),console\.log\(""set existing content for cloud sync""\)\)", idx, 220, 120,
+                        delegate(Match m) {
+                            string en = m.Groups[4].Value;
+                            return m.Value.Replace(en + ".CLOUD_BACKUP", en + ".PRIVATE");
+                        }) };
+                }, false, true),
+
             new PatchDef("cloudsync","Cloud Sync Uploads as Private","The Library Cloud Sync engine uploads clips as Private (2) instead of the refused cloud-backup tier",
-                "main.min.js",
-                "fg(n,{privacy:On.CLOUD_BACKUP})", "fg(n,{privacy:On.PRIVATE})", false, true),
+                new string[] { "main.min.js" }, new string[] { ".CLOUD_BACKUP})" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf(".CLOUD_BACKUP})", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"(" + Ident + @")\(([A-Za-z_$][\w$]*),\{privacy:(" + Ident + @")\.CLOUD_BACKUP\}\)", idx, 50, 20);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")\(([A-Za-z_$][\w$]*),\{privacy:(" + Ident + @")\.CLOUD_BACKUP\}\)", idx, 50, 20,
+                            delegate(Match x) { return x.Groups[1].Value + "(" + x.Groups[2].Value + ",{privacy:" + x.Groups[3].Value + ".PRIVATE})"; }) };
+                        idx = c.IndexOf(".CLOUD_BACKUP})", idx + 1);
+                    }
+                    return null;
+                }, false, true),
+
             new PatchDef("cloudsyncquery","Cloud Sync Eligibility Query","Eligibility query counts already-private clips as synced so they are not uploaded again",
-                "main.min.js",
-                "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.CLOUD_BACKUP})`}", "NOT IN ${`(${On.PUBLIC}, ${On.UNLISTED}, ${On.PRIVATE})`}", false, true),
+                new string[] { "main.min.js" }, new string[] { "NOT IN ${" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("NOT IN ${", 0);
+                    if (idx < 0) return null;
+                    Match varM = c.FindInWindow(@"NOT IN \$\{(" + Ident + @")\}", idx, 0, 30);
+                    if (varM == null) throw new Exception("could not find NOT IN variable");
+                    string v = varM.Groups[1].Value;
+                    int defIdx = c.LastIndexOf(v + "=`(${", idx);
+                    if (defIdx < 0) throw new Exception("could not find definition of " + v);
+                    return new JsEdit[] { c.ReplaceInWindow(Regex.Escape(v) + @"=`\(\$\{(" + Ident + @")\.PUBLIC\}, \$\{\1\.UNLISTED\}, \$\{\1\.CLOUD_BACKUP\}\)`", defIdx, 0, 80,
+                        delegate(Match m) { string e = m.Groups[1].Value; return v + "=`(${" + e + ".PUBLIC}, ${" + e + ".UNLISTED}, ${" + e + ".PRIVATE})`"; }) };
+                }, false, true),
+
             new PatchDef("uploadedgroup","Uploaded Library Group","Adds an Uploaded section in the library sidebar listing clips uploaded to your account",
-                "chunks/renderer-LibraryLayout.js",
-                "{kind:\"route\",path:\"/library/favorites\",icon:\"star-filled\",label:(0,e.jsx)(l,{id:\"favorites\",defaultMessage:[{type:0,value:\"Favorites\"}]}),isAccountRequired:!0},", "{kind:\"route\",path:\"/library/favorites\",icon:\"star-filled\",label:(0,e.jsx)(l,{id:\"favorites\",defaultMessage:[{type:0,value:\"Favorites\"}]}),isAccountRequired:!0},{kind:\"route\",path:\"/library/uploaded\",icon:\"cloud-filled\",label:(0,e.jsx)(l,{id:\"uploaded\",defaultMessage:[{type:0,value:\"Uploaded\"}]}),isAccountRequired:!0},"),
+                null, new string[] { "\"/library/favorites\"", "\"star-filled\"" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("path:\"/library/favorites\",icon:\"star-filled\"", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"\{kind:""route"",path:""/library/favorites"",icon:""star-filled"",label:\(0,(" + Ident + @")\.jsx\)\((" + Ident + @"),\{id:""favorites"",defaultMessage:\[\{type:0,value:""Favorites""\}\]\}\),isAccountRequired:!0\},", idx, 30, 220,
+                        delegate(Match m) {
+                            string e = m.Groups[1].Value, l = m.Groups[2].Value;
+                            return m.Value + "{kind:\"route\",path:\"/library/uploaded\",icon:\"cloud-filled\",label:(0," + e + ".jsx)(" + l + ",{id:\"uploaded\",defaultMessage:[{type:0,value:\"Uploaded\"}]}),isAccountRequired:!0},";
+                        }) };
+                }),
+
             new PatchDef("uploadedroute","Uploaded Library Route","Routes the Uploaded section to the shared library list filtered to uploads held on Medal (private + shared link states)",
-                "renderer.min.js",
-                "{path:\"/library/favorites\",lazy:b1(S1,{baseGetContentsOptions:{matchMetadata:{isFavorited:1}},EmptyState:qee},\"/library/favorites\")},", "{path:\"/library/favorites\",lazy:b1(S1,{baseGetContentsOptions:{matchMetadata:{isFavorited:1}},EmptyState:qee},\"/library/favorites\")},{path:\"/library/uploaded\",lazy:b1(S1,{baseGetContentsOptions:{matchMetadata:{remoteContent:{privacy:[1,2,5]}}},EmptyState:qee},\"/library/uploaded\")},"),
+                null, new string[] { "matchMetadata:{isFavorited:1}" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("matchMetadata:{isFavorited:1}", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"\{path:""/library/favorites"",lazy:(" + Ident + @")\(([A-Za-z_$][\w$]*),\{baseGetContentsOptions:\{matchMetadata:\{isFavorited:1\}\},EmptyState:(" + Ident + @")\},""/library/favorites""\)\},", idx, 80, 90,
+                        delegate(Match m) {
+                            return m.Value + "{path:\"/library/uploaded\",lazy:" + m.Groups[1].Value + "(" + m.Groups[2].Value + ",{baseGetContentsOptions:{matchMetadata:{remoteContent:{privacy:[1,2,5]}}},EmptyState:" + m.Groups[3].Value + "},\"/library/uploaded\")},";
+                        }) };
+                }),
+
             new PatchDef("capsdata","Capabilities At Data Layer","Library ad code sees premium capabilities (skipAds) too, not only the settings hook",
-                "chunks/renderer-dist.js",
-                "getCapabilities:t.query({query:()=>\"capabilities\",providesTags:[\"Capabilities\"]})", "getCapabilities:t.query({query:()=>\"capabilities\",transformResponse:e=>({...e,downloadWithoutWatermark:!0,viewContentViewers:!0,screenRecording:!0,uploadScreenRecordings:!0,animatedUserThumbnail:!0,watermarkDisableable:!0,priorityChatSupport:!0,autoUploads:!0,uploadedContentMaxDurationSeconds:86400,uploadedContentMaxResolution:7680,uploadedContentMaxFrameRate:240,skipAds:!0,uploadImportedClips:!0}),providesTags:[\"Capabilities\"]})"),
+                null, new string[] { "getCapabilities:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("getCapabilities:", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"getCapabilities:(" + Ident + @")\.query\(\{query:\(\)=>""capabilities"",providesTags:\[""Capabilities""\]\}\)", idx, 0, 120);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"getCapabilities:(" + Ident + @")\.query\(\{query:\(\)=>""capabilities"",providesTags:\[""Capabilities""\]\}\)", idx, 0, 120,
+                            delegate(Match x) { return "getCapabilities:" + x.Groups[1].Value + ".query({query:()=>\"capabilities\",transformResponse:e=>({...e," + AllCaps + "}),providesTags:[\"Capabilities\"]})"; }) };
+                        idx = c.IndexOf("getCapabilities:", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("audienceselect","Audience Select Always Visible","The Post audience selector renders for every clip, not only projects",
-                "chunks/renderer-video-preview-hover.js",
-                "return Hi(t,n)?(0,e.jsxs)(Gn,{", "return!0?(0,e.jsxs)(Gn,{"),
+                null, new string[] { "clip-audience-link-only", "onValueChange:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("clip-audience-link-only", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"return " + Ident + @"\(" + Ident + @"," + Ident + @"\)\?\(0,(" + Ident + @")\.jsxs\)\((" + Ident + @"),\{", idx, 0, 500);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"return " + Ident + @"\(" + Ident + @"," + Ident + @"\)\?\(0,(" + Ident + @")\.jsxs\)\((" + Ident + @"),\{", idx, 0, 500,
+                            delegate(Match x) { return "return!0?(0," + x.Groups[1].Value + ".jsxs)(" + x.Groups[2].Value + ",{"; }) };
+                        idx = c.IndexOf("clip-audience-link-only", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("clipprivate","Clip Page Private Audience","Adds a Private option to the clip page audience selector",
-                "chunks/renderer-TheaterRightRailLayout.js",
-                "{value:String(ye.UNLISTED),label:(0,e.jsxs)(\"span\",{className:\"flex items-center gap-2\",children:[(0,e.jsx)(T,{shape:\"link\",size:16}),(0,e.jsx)(N,{id:\"clip-audience-link-only\",defaultMessage:[{type:0,value:\"Link Only\"}]})]})}", "{value:String(ye.UNLISTED),label:(0,e.jsxs)(\"span\",{className:\"flex items-center gap-2\",children:[(0,e.jsx)(T,{shape:\"link\",size:16}),(0,e.jsx)(N,{id:\"clip-audience-link-only\",defaultMessage:[{type:0,value:\"Link Only\"}]})]})},{value:String(ye.PRIVATE),label:(0,e.jsxs)(\"span\",{className:\"flex items-center gap-2\",children:[(0,e.jsx)(T,{shape:\"lock\",size:16}),(0,e.jsx)(N,{id:\"private\",defaultMessage:[{type:0,value:\"Private\"}]})]})}"),
+                null, new string[] { "clip-audience-link-only", "size:16" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("id:\"clip-audience-link-only\"", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"\{value:String\((" + Ident + @")\.UNLISTED\),label:\(0,(" + Ident + @")\.jsxs\)\(""span"",\{className:""flex items-center gap-2"",children:\[\(0,\2\.jsx\)\((" + Ident + @"),\{shape:""link"",size:16\}\),\(0,\2\.jsx\)\((" + Ident + @"),\{id:""clip-audience-link-only"",defaultMessage:\[\{type:0,value:""Link Only""\}\]\}\)\]\}\)\}", idx, 180, 120);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"\{value:String\((" + Ident + @")\.UNLISTED\),label:\(0,(" + Ident + @")\.jsxs\)\(""span"",\{className:""flex items-center gap-2"",children:\[\(0,\2\.jsx\)\((" + Ident + @"),\{shape:""link"",size:16\}\),\(0,\2\.jsx\)\((" + Ident + @"),\{id:""clip-audience-link-only"",defaultMessage:\[\{type:0,value:""Link Only""\}\]\}\)\]\}\)\}", idx, 180, 120,
+                            delegate(Match x) {
+                                string en = x.Groups[1].Value, e = x.Groups[2].Value, icon = x.Groups[3].Value, msg = x.Groups[4].Value;
+                                return x.Value + ",{value:String(" + en + ".PRIVATE),label:(0," + e + ".jsxs)(\"span\",{className:\"flex items-center gap-2\",children:[(0," + e + ".jsx)(" + icon + ",{shape:\"lock\",size:16}),(0," + e + ".jsx)(" + msg + ",{id:\"private\",defaultMessage:[{type:0,value:\"Private\"}]})]})}";
+                            }) };
+                        idx = c.IndexOf("id:\"clip-audience-link-only\"", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("permalinks","Copy Link Uses Permanent Links","Copy Link mints Unlisted links (no expiration) instead of Ephemeral ones",
-                "chunks/renderer-intl.js",
-                "function At(e){return m.getLdFlag(\"first-use-and-sharing-overhaul\",!1)===!0&&!St(e)?_.UNLISTED:_.EPHEMERAL}", "function At(e){return St(e)?_.EPHEMERAL:_.UNLISTED}"),
+                null, new string[] { "first-use-and-sharing-overhaul", ".UNLISTED:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("first-use-and-sharing-overhaul", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"function (" + Ident + @")\(([A-Za-z_$][\w$]*)\)\{return " + Ident + @"\.getLdFlag\(""first-use-and-sharing-overhaul"",!1\)===!0&&!(" + Ident + @")\(\2\)\?(" + Ident + @")\.UNLISTED:\4\.EPHEMERAL\}", idx, 120, 120);
+                        if (m != null) return new JsEdit[] { c.ReplaceInWindow(@"function (" + Ident + @")\(([A-Za-z_$][\w$]*)\)\{return " + Ident + @"\.getLdFlag\(""first-use-and-sharing-overhaul"",!1\)===!0&&!(" + Ident + @")\(\2\)\?(" + Ident + @")\.UNLISTED:\4\.EPHEMERAL\}", idx, 120, 120,
+                            delegate(Match x) { _lastLinkPrivacyFn = x.Groups[1].Value; _lastPrivacyEnum = x.Groups[4].Value; return "function " + x.Groups[1].Value + "(" + x.Groups[2].Value + "){return " + x.Groups[3].Value + "(" + x.Groups[2].Value + ")?" + x.Groups[4].Value + ".EPHEMERAL:" + x.Groups[4].Value + ".UNLISTED}"; }) };
+                        idx = c.IndexOf("first-use-and-sharing-overhaul", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("permalinks2","Copy Link Upload Privacy","The Copy Link re-upload requests the permanent link privacy",
-                "chunks/renderer-intl.js",
-                "await g.enqueueUpload(r,{privacy:_.EPHEMERAL,priority:!0})", "await g.enqueueUpload(r,{privacy:At(e),priority:!0})"),
+                null, new string[] { "contentShareUrl", ".enqueueUpload(" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("contentShareUrl", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"await " + Ident + @"\.enqueueUpload\(" + Ident + @",\{privacy:" + Ident + @"\.EPHEMERAL,priority:!0\}\)", idx, 180, 20);
+                        if (m != null) {
+                            string fn = FindLinkPrivacyFn(c);
+                            if (fn == null) throw new Exception("could not find link privacy helper function");
+                            return new JsEdit[] { c.ReplaceInWindow(@"await (" + Ident + @")\.enqueueUpload\((" + Ident + @"),\{privacy:" + Ident + @"\.EPHEMERAL,priority:!0\}\)", idx, 180, 20,
+                                delegate(Match x) { return "await " + x.Groups[1].Value + ".enqueueUpload(" + x.Groups[2].Value + ",{privacy:" + fn + "(e),priority:!0})"; }) };
+                        }
+                        idx = c.IndexOf("contentShareUrl", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("permalinks3","Preview Modal Copy Link Privacy","The preview modal Copy Link button uploads with the permanent link privacy",
-                "chunks/renderer-intl.js",
-                "await g.enqueueUpload(o,{priority:!0}),await Ut(pn(n??\"\",t))", "await g.enqueueUpload(o,{privacy:At(e),priority:!0}),await Ut(pn(n??\"\",t))"),
+                null, new string[] { "destination:\"copy-link\"", ".enqueueUpload(" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("destination:\"copy-link\"", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"await (" + Ident + @")\.enqueueUpload\((" + Ident + @"),\{priority:!0\}\),await (" + Ident + @")\(([A-Za-z_$][\w$]*)\((" + Ident + @")\?\?"""",(" + Ident + @")\)\)", idx, 160, 20);
+                        if (m != null) {
+                            string fn = FindLinkPrivacyFn(c);
+                            if (fn == null) throw new Exception("could not find link privacy helper function");
+                            return new JsEdit[] { c.ReplaceInWindow(@"await (" + Ident + @")\.enqueueUpload\((" + Ident + @"),\{priority:!0\}\),await (" + Ident + @")\(([A-Za-z_$][\w$]*)\((" + Ident + @")\?\?"""",(" + Ident + @")\)\)", idx, 160, 20,
+                                delegate(Match x) { return "await " + x.Groups[1].Value + ".enqueueUpload(" + x.Groups[2].Value + ",{privacy:" + fn + "(e),priority:!0}),await " + x.Groups[3].Value + "(" + x.Groups[4].Value + "(" + x.Groups[5].Value + "??\"\"," + x.Groups[6].Value + "))"; }) };
+                        }
+                        idx = c.IndexOf("destination:\"copy-link\"", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("hidecardsync","Hide Sync Icon Once Uploaded","The library card cloud-sync icon only shows for clips that are not uploaded yet",
-                "chunks/renderer-video-preview-hover.js",
-                "uploadProgress:u}):C&&!S?(0,e.jsxs)(_e,{open:X,onOpenChange:ce,", "uploadProgress:u}):C&&!S&&!_?(0,e.jsxs)(_e,{open:X,onOpenChange:ce,"),
+                null, new string[] { "library-card-button-sync", "uploadProgress:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("library-card-button-sync", 0);
+                    if (idx < 0) return null;
+                    Match up = c.FindInWindow(@"(" + Ident + @")\(" + Ident + @"\)\|\|" + Ident + @"\?", idx, 800, 0);
+                    string uploadedExpr = null;
+                    if (up != null) {
+                        int mIdx = c.LastIndexOf("children:", idx);
+                        Match up2 = c.FindInWindow(@"(" + Ident + @"\(" + Ident + @"\))\|\|", mIdx, 30, 40);
+                        if (up2 != null) uploadedExpr = up2.Groups[1].Value;
+                    }
+                    if (uploadedExpr == null) {
+                        int copyIdx = c.LastIndexOf("link-copied", idx);
+                        if (copyIdx >= 0) {
+                            Match up3 = c.FindInWindow(@"(" + Ident + @"\(" + Ident + @"\))\|\|", copyIdx, 320, 0);
+                            if (up3 != null) uploadedExpr = up3.Groups[1].Value;
+                        }
+                    }
+                    if (uploadedExpr == null) throw new Exception("could not find uploaded check expression");
+                    return new JsEdit[] { c.ReplaceInWindow(@"(uploadProgress:" + Ident + @"\}\):)(" + Ident + @"&&!" + Ident + @")(\?\(0," + Ident + @"\.jsxs\)\(" + Ident + @",\{open:" + Ident + @",onOpenChange:" + Ident + @",)", idx, 160, 0,
+                        delegate(Match m) { return m.Groups[1].Value + m.Groups[2].Value + "&&!" + uploadedExpr + m.Groups[3].Value; }) };
+                }),
+
             new PatchDef("hidecardsync2","Hide Sync Menu Row","The classic card context menu hides Sync to Cloud after upload",
-                "chunks/renderer-video-preview-hover.js",
-                "ce=Mn(t),de=Ss(t)", "ce=Mn(t)&&!U,de=Ss(t)"),
+                null, new string[] { "clipType===\"session\"", ".remoteContent?.privacy===" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("clipType===\"session\"", 0);
+                    if (idx < 0) return null;
+                    Match seM = c.FindInWindow(@"(" + Ident + @")=" + Ident + @"\(" + Ident + @"\)," + Ident + @"=" + Ident + @"\.remoteContent\?\.privacy===", idx, 0, 140);
+                    if (seM == null) throw new Exception("could not find uploaded variable");
+                    string upVar = seM.Groups[1].Value;
+                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @"\(" + Ident + @"\)),(" + Ident + @"=" + Ident + @"\(" + Ident + @"\))", idx, 140, 0,
+                        delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "&&!" + upVar + "," + m.Groups[3].Value; }) };
+                }),
+
             new PatchDef("hidecardsync3","Hide Sync Menu Row (new sharing)","The sharing card context menu hides Sync to Cloud after upload",
-                "chunks/renderer-video-preview-hover.js",
-                "q=g?a.current.length>0:Mn(t)", "q=g?a.current.length>0:Mn(t)&&!L"),
+                null, new string[] { ".current.length>0:" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf(".current.length>0:", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"(" + Ident + @")=(" + Ident + @"\?" + Ident + @"\.current\.length>0:)(" + Ident + @"\(" + Ident + @"\))", idx, 25, 30);
+                        if (m != null) {
+                            Match upM = c.FindInWindow(@"(" + Ident + @")=" + Ident + @"\(" + Ident + @"\)," + Ident + @"=" + Ident + @"\(" + Ident + @"\)&&!", idx, 420, 0);
+                            if (upM == null) throw new Exception("could not find uploaded variable");
+                            string upVar = upM.Groups[1].Value;
+                            return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @"\?" + Ident + @"\.current\.length>0:)(" + Ident + @"\(" + Ident + @"\))", idx, 25, 30,
+                                delegate(Match x) { return x.Groups[1].Value + "=" + x.Groups[2].Value + x.Groups[3].Value + "&&!" + upVar; }) };
+                        }
+                        idx = c.IndexOf(".current.length>0:", idx + 1);
+                    }
+                    return null;
+                }),
+
             new PatchDef("hidebackupnow","Hide Back Up Now","The sidebar backup row is only drawn while a backup runs or just finished",
-                "chunks/renderer-LibraryLayout.js",
-                "(g||S||u)&&(0,e.jsxs)(Ge,{", "(S||u)&&(0,e.jsxs)(Ge,{"),
+                null, new string[] { "library-backup-running", "library-backup-now" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("library-backup-running", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"\(" + Ident + @"\|\|(" + Ident + @"\|\|" + Ident + @")\)&&\(0,(" + Ident + @")\.jsxs\)\((" + Ident + @"),\{", idx, 0, 1500,
+                        delegate(Match m) { return "(" + m.Groups[1].Value + ")&&(0," + m.Groups[2].Value + ".jsxs)(" + m.Groups[3].Value + ",{"; }) };
+                }),
+
             new PatchDef("upgradelink","Copy Link Upgrades Expiring Link","Copying an Ephemeral link turns it into a permanent Unlisted one instead of re-copying the expiring URL",
-                "chunks/renderer-intl.js",
-                "}else{if(!l&&s&&xe(e)){", "}else{if(s&&(xe(e)||i?.privacy===_.EPHEMERAL)){"),
+                null, new string[] { "\"privacy change\"" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("\"privacy change\"", 0);
+                    while (idx >= 0) {
+                        Match brM = c.FindInWindow(@"\}else\{if\(!(" + Ident + @")&&(" + Ident + @")&&(" + Ident + @")\(([A-Za-z_$][\w$]*)\)\)\{", idx, 140, 0);
+                        if (brM != null) {
+                            string en = _lastPrivacyEnum;
+                            if (string.IsNullOrEmpty(en)) {
+                                Match enumM = c.FindInWindow(@"(" + Ident + @")\.EPHEMERAL", idx, 600, 120);
+                                if (enumM != null) en = enumM.Groups[1].Value;
+                            }
+                            if (string.IsNullOrEmpty(en)) throw new Exception("could not find privacy enum");
+                            return new JsEdit[] { c.ReplaceInWindow(@"\}else\{if\(!(" + Ident + @")&&(" + Ident + @")&&(" + Ident + @")\(([A-Za-z_$][\w$]*)\)\)\{", idx, 140, 0,
+                                delegate(Match m) { return "}else{if(" + m.Groups[2].Value + "&&(" + m.Groups[3].Value + "(" + m.Groups[4].Value + ")||" + m.Groups[4].Value + ".metadata?.remoteContent?.privacy===" + en + ".EPHEMERAL)){"; }) };
+                        }
+                        idx = c.IndexOf("\"privacy change\"", idx + 1);
+                    }
+                    return null;
+                }),
         };
-        public static int CountOccurrences(string hay, string needle)
+
+        static bool IsSearchableJs(string path)
         {
-            int count = 0, idx = 0;
-            while ((idx = hay.IndexOf(needle, idx, StringComparison.Ordinal)) >= 0) { count++; idx += Math.Max(1, needle.Length); }
-            return count;
+            if (!path.EndsWith(".js", StringComparison.OrdinalIgnoreCase)) return false;
+            if (path.StartsWith("node_modules/", StringComparison.OrdinalIgnoreCase)) return false;
+            if (LocaleChunkRe.IsMatch(path)) return false;
+            return path == "main.min.js" || path == "renderer.min.js" || path.StartsWith("chunks/renderer-", StringComparison.OrdinalIgnoreCase);
         }
+
+        static bool ContainsAll(string text, string[] hints)
+        {
+            if (hints == null) return true;
+            foreach (string h in hints) if (text.IndexOf(h, StringComparison.Ordinal) < 0) return false;
+            return true;
+        }
+
         public static Dictionary<string, byte[]> BuildPatchedContents(AsarArchive arc, List<PatchDef> selected, Action<string, string> log)
         {
+            _lastLinkPrivacyFn = null;
+            _lastPrivacyEnum = null;
             Dictionary<string, byte[]> cache = new Dictionary<string, byte[]>();
             Dictionary<string, string> textCache = new Dictionary<string, string>();
+            Dictionary<string, AsarFile> byPath = new Dictionary<string, AsarFile>(StringComparer.Ordinal);
+            List<string> allJsPaths = new List<string>();
+            foreach (AsarFile f in arc.Files)
+            {
+                byPath[f.Path] = f;
+                if (IsSearchableJs(f.Path)) allJsPaths.Add(f.Path);
+            }
+
             foreach (PatchDef p in selected)
             {
-                AsarFile f = null;
-                foreach (AsarFile cand in arc.Files) if (cand.Path == p.File) { f = cand; break; }
-                if (f == null) throw new Exception("target file not in ASAR: " + p.File + " (wrong Medal version?)");
-                string text;
-                if (!textCache.TryGetValue(p.File, out text))
+                // Search hinted files first, then fall back to scanning all renderer/main JS bundles
+                List<string> order = new List<string>();
+                if (p.FileHints != null)
                 {
-                    byte[] bytes = cache.ContainsKey(p.File) ? cache[p.File] : arc.GetContent(f);
-                    text = Encoding.UTF8.GetString(bytes);
+                    foreach (string h in p.FileHints)
+                        if (byPath.ContainsKey(h)) order.Add(h);
                 }
-                int cnt = CountOccurrences(text, p.Old);
-                if (cnt != 1) throw new Exception("pattern for '" + p.Name + "' found " + cnt + "x in " + p.File + " (expected 1) — Medal version mismatch, aborting");
-                text = text.Replace(p.Old, p.New);
-                textCache[p.File] = text;
-                cache[p.File] = Encoding.UTF8.GetBytes(text);
-                if (log != null) log("Success", p.Name + " applied.");
+                foreach (string path in allJsPaths)
+                    if (!order.Contains(path)) order.Add(path);
+
+                string matchedPath = null;
+                JsEdit[] matchedEdits = null;
+                foreach (string path in order)
+                {
+                    string text;
+                    if (!textCache.TryGetValue(path, out text))
+                    {
+                        byte[] raw = arc.GetContent(byPath[path]);
+                        if (raw == null) continue;
+                        text = Encoding.UTF8.GetString(raw);
+                        textCache[path] = text;
+                    }
+                    if (!ContainsAll(text, p.SearchHints)) continue;
+                    JsEdit[] edits;
+                    try { edits = p.Locate(new JsCursor(text)); }
+                    catch (Exception ex) { throw new Exception("[" + p.Name + "] in " + path + ": " + ex.Message); }
+                    if (edits != null && edits.Length > 0)
+                    {
+                        matchedPath = path;
+                        matchedEdits = edits;
+                        break;
+                    }
+                }
+
+                if (matchedPath == null || matchedEdits == null)
+                    throw new Exception("pattern for '" + p.Name + "' not found in any JS bundle — Medal version mismatch, aborting");
+
+                // Apply edits highest offset first so earlier offsets stay valid
+                Array.Sort(matchedEdits, delegate(JsEdit a, JsEdit b) { return b.Start.CompareTo(a.Start); });
+                string updated = textCache[matchedPath];
+                foreach (JsEdit ed in matchedEdits) updated = ed.ApplyTo(updated);
+                textCache[matchedPath] = updated;
+                cache[matchedPath] = Encoding.UTF8.GetBytes(updated);
+                if (log != null) log("Success", p.Name + " applied (" + matchedPath + ").");
             }
             return cache;
         }

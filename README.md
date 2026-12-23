@@ -6,7 +6,7 @@
 
 <p align="center">
   A local patcher for the Medal desktop app on Windows.<br>
-  Tested on Medal <code>2651.753.1</code>.
+  Tested on Medal <code>2652.761.1</code>.
 </p>
 
 <p align="center">
