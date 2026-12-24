@@ -176,6 +176,7 @@ namespace Meddle48
     {
         public Panel Inner;
         public int Offset;
+        public int RowStep;
         Panel bar;
         bool dragging;
         int dragStartY, dragStartOffset;
@@ -215,7 +216,15 @@ namespace Meddle48
         }
         public void ScrollBy(int delta)
         {
-            Offset -= delta;
+            int target = Offset - delta;
+            if (RowStep > 0)
+            {
+                int snapped = (int)Math.Round((double)target / RowStep) * RowStep;
+                if (snapped == Offset && Math.Abs(delta) >= RowStep / 2)
+                    snapped = Offset + (delta > 0 ? RowStep : -RowStep);
+                target = snapped;
+            }
+            Offset = target;
             Clamp();
         }
         Rectangle ThumbRect()
@@ -358,7 +367,7 @@ namespace Meddle48
 
         Label MkLabel(string text, float size, FontStyle style, Color color, int x, int y, int w)
         {
-            Label l = new Label { Text = text, Font = Fonts.F(size, style), ForeColor = color, BackColor = Color.Transparent, Location = new Point(x, y), Width = w, AutoSize = false, Height = (int)(size * 4.0f) + 10 };
+            Label l = new Label { Text = text, Font = Fonts.F(size, style), ForeColor = color, BackColor = Color.Transparent, Location = new Point(x, y), Width = w, AutoSize = false, Height = (int)(size * 4.5f) + 14 };
             return l;
         }
 
@@ -501,7 +510,7 @@ namespace Meddle48
             content.Controls.Add(lblCount);
 
             // features viewport
-            featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 296), BackColor = Palette.Bg };
+            featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 324), BackColor = Palette.Bg };
             content.Controls.Add(featuresView);
             featuresInner = featuresView.Inner;
             BuildFeatureRows();
@@ -534,7 +543,8 @@ namespace Meddle48
 
         void BuildFeatureRows()
         {
-            int y = 16;
+            featuresView.RowStep = 40;
+            int y = 44;
             List<PatchDef> ordered = new List<PatchDef>();
             foreach (PatchDef p in Patches.All) if (p.Risky) ordered.Add(p);
             foreach (PatchDef p in Patches.All) if (!p.Risky) ordered.Add(p);
@@ -558,6 +568,9 @@ namespace Meddle48
                 y += 40;
             }
             featuresView.LayoutInner();
+            featuresView.Offset = 0;
+            featuresView.Clamp();
+            featuresInner.Top = 0;
         }
         void UpdateCount()
         {
