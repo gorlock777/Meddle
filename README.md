@@ -44,9 +44,9 @@ If someone gave you a prebuilt exe from a video, link, or mirror, it did not com
 
 **Off by default (risky)**
 
-> **Warning:** The upload patches (`Upload as private instead of cloud`, `Sync button uploads private`, `Cloud sync uploads private`, and `Skip already private clips in cloud sync`) change how uploads are sent to Medal's servers. They are **turned off by default** because they are risky. Only turn them on at your own risk.
+> **Warning:** The upload patches (`Cloud uploads`, `Sync to Cloud button`, `Library Cloud Sync`, and `Cloud Sync eligibility`) change how uploads are sent to Medal's servers. They are **turned off by default** because they are risky. Only turn them on at your own risk.
 >
-> The cleanup patches (`Free up space after private upload`, `Count private uploads for cleanup`, and `Allow free up space setting`) let Medal's "delete original files after cloud backup" setting work with Private uploads instead of the Cloud Backup tier. They are off by default too; with that setting on, local files are removed once you exceed the 5 GB retention budget.
+> The cleanup patches (`Free-up Space after upload`, `Auto delete after 5 GB limit`, and `Free-up Space setting`) let Medal's "delete original files after cloud backup" setting work with Private uploads instead of the Cloud Backup tier. They are off by default too; with that setting on, local files are removed once you exceed the 5 GB retention budget.
 
 **Not changed**
 - Anything enforced on Medal's servers (storage quota, subtitles, achievements, recorder token) still comes from Medal.

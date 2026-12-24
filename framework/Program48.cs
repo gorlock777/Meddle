@@ -45,6 +45,7 @@ namespace Meddle48
     class CheckSquare : UserControl
     {
         public bool Checked = true;
+        public Action OnChanged;
         public CheckSquare()
         {
             Width = 17; Height = 17;
@@ -91,12 +92,13 @@ namespace Meddle48
             {
                 Checked = !Checked;
                 Invalidate();
+                if (OnChanged != null) OnChanged();
             }
             base.OnMouseDown(e);
         }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x00F5) { Checked = !Checked; Invalidate(); return; } // BM_CLICK
+            if (m.Msg == 0x00F5) { Checked = !Checked; Invalidate(); if (OnChanged != null) OnChanged(); return; } // BM_CLICK
             base.WndProc(ref m);
         }
     }
@@ -284,7 +286,7 @@ namespace Meddle48
     class MainForm : Form, IMessageFilter
     {
         Dictionary<string, CheckSquare> toggles = new Dictionary<string, CheckSquare>();
-        Label lblVersion, lblState, lblBackup, lblRunning;
+        Label lblVersion, lblState, lblBackup, lblRunning, lblCount;
         Label dotState, dotBackup, dotRunning;
         TextBox pathBox;
         Button btnPatch, btnRestore, btnLaunch;
@@ -494,12 +496,16 @@ namespace Meddle48
 
             // features header
             Label fh = MkLabel("Features", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
+            lblCount = MkLabel("", 9.5f, FontStyle.Regular, Palette.Muted, W - 291 - 56 - 120, 134, 120);
+            lblCount.TextAlign = ContentAlignment.MiddleRight;
+            content.Controls.Add(lblCount);
 
             // features viewport
             featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 296), BackColor = Palette.Bg };
             content.Controls.Add(featuresView);
             featuresInner = featuresView.Inner;
             BuildFeatureRows();
+            UpdateCount();
 
             // log header + copy
             Label lh = MkLabel("Log", 9.5f, FontStyle.Regular, Palette.Muted, 28, 494, 80); content.Controls.Add(lh);
@@ -535,6 +541,7 @@ namespace Meddle48
             foreach (PatchDef p in ordered)
             {
                 CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7), Checked = p.DefaultOn };
+                sw.OnChanged = UpdateCount;
                 toggles[p.Id] = sw;
                 featuresInner.Controls.Add(sw);
                 Label name = MkLabel(p.Name, 11f, FontStyle.Bold, p.Risky ? Palette.Warn : Palette.Text, 34, y, 700);
@@ -551,6 +558,13 @@ namespace Meddle48
                 y += 40;
             }
             featuresView.LayoutInner();
+        }
+        void UpdateCount()
+        {
+            if (lblCount == null) return;
+            int n = 0;
+            foreach (KeyValuePair<string, CheckSquare> kv in toggles) if (kv.Value.Checked) n++;
+            lblCount.Text = n + "/" + toggles.Count;
         }
         static Color PipelineLine() { return Palette.Line; }
 
