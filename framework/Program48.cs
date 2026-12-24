@@ -299,7 +299,7 @@ namespace Meddle48
         TextBox pathBox;
         Button btnPatch, btnRestore, btnLaunch;
         CheckSquare autoClose;
-        ToolTip featureTip = new ToolTip();
+        ToolTip featureTip = CreateFeatureTip();
         WheelViewport featuresView, logView;
         Panel featuresInner, logInner;
         public List<string> logLines = new List<string>();
@@ -384,6 +384,49 @@ namespace Meddle48
             };
             b.Click += onClick;
             return b;
+        }
+
+        static ToolTip CreateFeatureTip()
+        {
+            ToolTip tip = new ToolTip();
+            tip.OwnerDraw = true;
+            tip.ShowAlways = true;
+            tip.UseAnimation = true;
+            tip.BackColor = Palette.Panel;
+            tip.ForeColor = Palette.Muted;
+            tip.Popup += delegate (object s, PopupEventArgs e)
+            {
+                ToolTip t = (ToolTip)s;
+                Font f = Fonts.F(9.5f, FontStyle.Regular);
+                Size sz = TextRenderer.MeasureText(t.GetToolTip(e.AssociatedControl), f, new Size(430, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                e.ToolTipSize = new Size(sz.Width + 22, sz.Height + 16);
+                f.Dispose();
+            };
+            tip.Draw += delegate (object s, DrawToolTipEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle r = new Rectangle(0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                using (GraphicsPath path = RoundRect(r.X, r.Y, r.Width, r.Height, 6))
+                {
+                    using (SolidBrush b = new SolidBrush(Palette.Panel))
+                        g.FillPath(b, path);
+                    using (Pen pen = new Pen(Palette.LineStrong)) g.DrawPath(pen, path);
+                }
+                using (Font f = Fonts.F(9.5f, FontStyle.Regular))
+                    TextRenderer.DrawText(g, e.ToolTipText, f, new Rectangle(11, 8, e.Bounds.Width - 22, e.Bounds.Height - 16),
+                        Palette.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.Top);
+            };
+            return tip;
+        }
+        static GraphicsPath RoundRect(int x, int y, int w, int h, int r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(x, y, r, r, 180, 90); p.AddArc(x + w - r, y, r, r, 270, 90);
+            p.AddArc(x + w - r, y + h - r, r, r, 0, 90); p.AddArc(x, y + h - r, r, r, 90, 90);
+            p.CloseFigure();
+            return p;
         }
 
         void BuildSidebar()
