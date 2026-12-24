@@ -775,15 +775,19 @@ namespace MedalPatcher
                 }),
 
             new PatchDef("hidecardsync2","Hide Sync Menu Row","The classic card context menu hides Sync to Cloud after upload",
-                null, new string[] { "clipType===\"session\"", ".remoteContent?.privacy===" },
+                null, new string[] { "sync-to-cloud", "clipType===\"session\"" },
                 delegate(JsCursor c) {
-                    int idx = c.IndexOf("clipType===\"session\"", 0);
+                    int idx = c.IndexOf("id:\"sync-to-cloud\"", 0);
                     if (idx < 0) return null;
-                    Match seM = c.FindInWindow(@"(" + Ident + @")=" + Ident + @"\(" + Ident + @"\)," + Ident + @"=" + Ident + @"\.remoteContent\?\.privacy===", idx, 0, 140);
-                    if (seM == null) throw new Exception("could not find uploaded variable");
-                    string upVar = seM.Groups[1].Value;
-                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")=(" + Ident + @"\(" + Ident + @"\)),(" + Ident + @"=" + Ident + @"\(" + Ident + @"\))", idx, 140, 0,
-                        delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "&&!" + upVar + "," + m.Groups[3].Value; }) };
+                    int fnStart = c.LastIndexOf("clipType===\"session\"", idx);
+                    if (fnStart < 0 || idx - fnStart > 5000) return null;
+                    Match seM = c.FindInWindow(@"(" + Ident + @")=(" + Ident + @"\(" + Ident + @"\))," + Ident + @"=" + Ident + @"\.remoteContent\?\.privacy===", fnStart, 0, 240);
+                    if (seM == null) return null;
+                    string check = seM.Groups[2].Value;
+                    Match cond = c.FindInWindow(@"\(" + Ident + @"\.size>0\?" + Ident + @"\.length:(" + Ident + @")\)\?", idx, 2500, 10);
+                    if (cond == null) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"\(" + Ident + @"\.size>0\?" + Ident + @"\.length:(" + Ident + @")\)\?", idx, 2500, 10,
+                        delegate(Match m) { return m.Value.Substring(0, m.Value.Length - 2) + "&&!" + check + ")?"; }) };
                 }),
 
             new PatchDef("hidecardsync3","Hide Sync Menu Row (new sharing)","The sharing card context menu hides Sync to Cloud after upload",
