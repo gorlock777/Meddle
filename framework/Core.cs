@@ -539,7 +539,7 @@ namespace Meddle
                         delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "?.roles?" + m.Groups[2].Value + ".roles.find(" + m.Groups[3].Value + "=>" + m.Groups[3].Value + ".id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"; }) };
                 }),
 
-            new PatchDef("no605","Cloud uploads","Uploads that ask for cloud or library storage are saved as Private (2) instead, avoiding the server's 403 premium error.",
+            new PatchDef("no605","Cloud uploads","Uploads that ask for cloud or library storage are saved as Private instead, avoiding the server's 403 premium error.",
                 new string[] { "main.min.js" }, new string[] { ".EPHEMERAL" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".privacy=", 0);
@@ -552,7 +552,7 @@ namespace Meddle
                     return null;
                 }, false, true),
 
-            new PatchDef("cloudbutton","Sync to Cloud button","The Sync to Cloud button uploads clips as Private (2) instead of Cloud Backup (4).",
+            new PatchDef("cloudbutton","Sync to Cloud button","The Sync to Cloud button uploads clips as Private instead of Cloud Backup.",
                 null, new string[] { "uploaded new content for cloud sync" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("uploaded new content for cloud sync", 0);
@@ -564,7 +564,7 @@ namespace Meddle
                         }) };
                 }, false, true),
 
-            new PatchDef("cloudsync","Library Cloud Sync","Library Cloud Sync enqueues uploads as Private (2) instead of Cloud Backup (4), so batch sync avoids the premium error.",
+            new PatchDef("cloudsync","Library Cloud Sync","Library Cloud Sync enqueues uploads as Private instead of Cloud Backup, so batch sync avoids the premium error.",
                 new string[] { "main.min.js" }, new string[] { ".CLOUD_BACKUP})" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".CLOUD_BACKUP})", 0);
