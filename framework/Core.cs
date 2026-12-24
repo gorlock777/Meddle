@@ -211,33 +211,44 @@ namespace Meddle
                 return sb.ToString();
             }
         }
+        public static string Sha256File(string path)
+        {
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder();
+                foreach (byte x in h) sb.Append(x.ToString("x2"));
+                return sb.ToString();
+            }
+        }
         public static JObj MakeIntegrity(byte[] data)
         {
             JObj integ = new JObj();
             JX.Set(integ, "algorithm", new JStr("SHA256"));
-            JX.Set(integ, "hash", new JStr(HexSha256(data)));
-            JX.Set(integ, "blockSize", new JNum(4194304));
             JArr blocks = new JArr();
-            using (SHA256 sha = SHA256.Create())
+            if (data.Length <= 4194304)
             {
-                if (data.Length == 0)
+                string h = HexSha256(data);
+                JX.Set(integ, "hash", new JStr(h));
+                blocks.Items.Add(new JStr(h));
+            }
+            else
+            {
+                using (IncrementalHash full = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
                 {
-                    byte[] h = sha.ComputeHash(new byte[0]);
-                    StringBuilder sb = new StringBuilder();
-                    foreach (byte x in h) sb.Append(x.ToString("x2"));
-                    blocks.Items.Add(new JStr(sb.ToString()));
-                }
-                for (int i = 0; i < data.Length; i += 4194304)
-                {
-                    int len = Math.Min(4194304, data.Length - i);
-                    byte[] chunk = new byte[len];
-                    Array.Copy(data, i, chunk, 0, len);
-                    byte[] h = sha.ComputeHash(chunk);
-                    StringBuilder sb = new StringBuilder();
-                    foreach (byte x in h) sb.Append(x.ToString("x2"));
-                    blocks.Items.Add(new JStr(sb.ToString()));
+                    for (int i = 0; i < data.Length; i += 4194304)
+                    {
+                        int len = Math.Min(4194304, data.Length - i);
+                        full.AppendData(data, i, len);
+                        byte[] blockHash;
+                        using (SHA256 sha = SHA256.Create()) blockHash = sha.ComputeHash(data, i, len);
+                        blocks.Items.Add(new JStr(BitConverter.ToString(blockHash).Replace("-", "").ToLowerInvariant()));
+                    }
+                    JX.Set(integ, "hash", new JStr(BitConverter.ToString(full.GetHashAndReset()).Replace("-", "").ToLowerInvariant()));
                 }
             }
+            JX.Set(integ, "blockSize", new JNum(4194304));
             JX.Set(integ, "blocks", blocks);
             return integ;
         }
@@ -248,29 +259,38 @@ namespace Meddle
             List<AsarFile> order = new List<AsarFile>();
             CollectInto(header, "", nodeByPath);
             CollectList(header, "", order);
-            MemoryStream data = new MemoryStream();
+            long packedTotal = 0;
+            foreach (AsarFile f in order)
+            {
+                JObj n = nodeByPath[f.Path];
+                if (JX.Get(n, "unpacked") is JBool && ((JBool)JX.Get(n, "unpacked")).V) continue;
+                if (JX.Get(n, "link") is JStr) continue;
+                JVal sz = JX.Get(n, "size");
+                if (sz is JNum) packedTotal += ((JNum)sz).V;
+            }
+            MemoryStream data = new MemoryStream((int)Math.Min(int.MaxValue, Math.Max(0, packedTotal)));
             foreach (AsarFile f in order)
             {
                 JObj node = nodeByPath[f.Path];
                 bool unpacked = JX.Get(node, "unpacked") is JBool && ((JBool)JX.Get(node, "unpacked")).V;
                 bool isLink = JX.Get(node, "link") is JStr;
                 if (unpacked || isLink) continue;
-                byte[] content;
-                if (patchedContents != null && patchedContents.ContainsKey(f.Path)) content = patchedContents[f.Path];
-                else content = GetContent(f);
+                bool wasPatched = patchedContents != null && patchedContents.ContainsKey(f.Path);
+                byte[] content = wasPatched ? patchedContents[f.Path] : GetContent(f);
                 if (content == null) throw new Exception("ASAR entry has no content: " + f.Path);
                 long off = data.Position;
                 data.Write(content, 0, content.Length);
                 JX.Set(node, "size", new JNum(content.Length));
                 JX.Set(node, "offset", new JStr(off.ToString()));
-                JX.Set(node, "integrity", MakeIntegrity(content));
+                JVal existing = wasPatched ? null : JX.Get(node, "integrity");
+                JX.Set(node, "integrity", existing != null ? existing : MakeIntegrity(content));
             }
             fileCount = order.Count;
             string json = MiniJson.Write(header);
             byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
             int pad = (4 - ((4 + jsonBytes.Length) % 4)) % 4;
             int B = 4 + jsonBytes.Length + pad;
-            MemoryStream outMs = new MemoryStream();
+            MemoryStream outMs = new MemoryStream(8 + jsonBytes.Length + pad + (int)data.Length);
             Action<uint> w32 = delegate (uint v) { byte[] bb = BitConverter.GetBytes(v); outMs.Write(bb, 0, 4); };
             w32(4); w32((uint)(B + 4)); w32((uint)B); w32((uint)jsonBytes.Length);
             outMs.Write(jsonBytes, 0, jsonBytes.Length);
@@ -839,30 +859,61 @@ namespace Meddle
                 if (IsSearchableJs(f.Path)) allJsPaths.Add(f.Path);
             }
 
+            // Decode each searchable JS bundle once and index the patch hints in a single pass.
+            Dictionary<string, List<string>> hintPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (string path in allJsPaths)
+            {
+                byte[] raw = arc.GetContent(byPath[path]);
+                if (raw == null) continue;
+                string text = Encoding.UTF8.GetString(raw);
+                textCache[path] = text;
+            }
             foreach (PatchDef p in selected)
             {
-                // Search hinted files first, then fall back to scanning all renderer/main JS bundles
+                if (p.SearchHints == null) continue;
+                foreach (string h in p.SearchHints)
+                    if (!hintPaths.ContainsKey(h)) hintPaths[h] = new List<string>();
+            }
+            foreach (KeyValuePair<string, string> entry in textCache)
+            {
+                foreach (KeyValuePair<string, List<string>> hint in hintPaths)
+                    if (entry.Value.IndexOf(hint.Key, StringComparison.Ordinal) >= 0)
+                        hint.Value.Add(entry.Key);
+            }
+
+            foreach (PatchDef p in selected)
+            {
+                // Candidates are files containing every SearchHint; FileHints are tried first.
                 List<string> order = new List<string>();
                 if (p.FileHints != null)
-                {
                     foreach (string h in p.FileHints)
-                        if (byPath.ContainsKey(h)) order.Add(h);
+                        if (byPath.ContainsKey(h) && !order.Contains(h)) order.Add(h);
+                if (p.SearchHints != null && p.SearchHints.Length > 0)
+                {
+                    List<string> common = null;
+                    foreach (string h in p.SearchHints)
+                    {
+                        List<string> list = hintPaths.ContainsKey(h) ? hintPaths[h] : new List<string>();
+                        if (common == null) common = new List<string>(list);
+                        else
+                        {
+                            List<string> next = new List<string>();
+                            foreach (string path in common) if (list.Contains(path)) next.Add(path);
+                            common = next;
+                        }
+                        if (common.Count == 0) break;
+                    }
+                    if (common != null)
+                        foreach (string path in common) if (!order.Contains(path)) order.Add(path);
                 }
-                foreach (string path in allJsPaths)
-                    if (!order.Contains(path)) order.Add(path);
+                else
+                    foreach (string path in allJsPaths) if (!order.Contains(path)) order.Add(path);
 
                 string matchedPath = null;
                 JsEdit[] matchedEdits = null;
                 foreach (string path in order)
                 {
-                    string text;
-                    if (!textCache.TryGetValue(path, out text))
-                    {
-                        byte[] raw = arc.GetContent(byPath[path]);
-                        if (raw == null) continue;
-                        text = Encoding.UTF8.GetString(raw);
-                        textCache[path] = text;
-                    }
+                    string text = textCache[path];
                     if (!ContainsAll(text, p.SearchHints)) continue;
                     JsEdit[] edits;
                     try { edits = p.Locate(new JsCursor(text)); }
@@ -940,18 +991,48 @@ namespace Meddle
         }
         public static bool IsRunning()
         {
-            return Process.GetProcessesByName("Medal").Length > 0 || Process.GetProcessesByName("MedalEncoder").Length > 0;
+            return Process.GetProcessesByName("Medal").Length > 0
+                || Process.GetProcessesByName("MedalEncoder").Length > 0
+                || Process.GetProcessesByName("medal-overlay").Length > 0;
+        }
+        static void KillProcesses(string[] names)
+        {
+            foreach (string n in names)
+                foreach (Process p in Process.GetProcessesByName(n)) try { p.Kill(); } catch { }
+        }
+        static void KillInstallUpdater()
+        {
+            foreach (Process p in Process.GetProcessesByName("Update"))
+            {
+                try
+                {
+                    if (p.MainModule != null && p.MainModule.FileName.StartsWith(InstallRoot ?? "", StringComparison.OrdinalIgnoreCase))
+                        p.Kill();
+                }
+                catch { }
+            }
+        }
+        static bool AllGone(string[] names)
+        {
+            foreach (string n in names)
+                if (Process.GetProcessesByName(n).Length > 0) return false;
+            return true;
         }
         public static bool CloseMedal(Action<string, string> log)
         {
-            Process[] ps = Process.GetProcessesByName("Medal");
-            Process[] es = Process.GetProcessesByName("MedalEncoder");
-            if (ps.Length == 0 && es.Length == 0) return true;
-            log("Warn", "Closing Medal (" + ps.Length + " processes)...");
-            foreach (Process p in ps) try { p.Kill(); } catch { }
-            foreach (Process p in es) try { p.Kill(); } catch { }
-            Thread.Sleep(2500);
-            return Process.GetProcessesByName("Medal").Length == 0 && Process.GetProcessesByName("MedalEncoder").Length == 0;
+            string[] names = new string[] { "Medal", "MedalEncoder", "medal-overlay" };
+            if (AllGone(names)) return true;
+            log("Warn", "Closing Medal processes...");
+            KillProcesses(names);
+            for (int i = 0; i < 40; i++)
+            {
+                if (AllGone(names)) return true;
+                Thread.Sleep(250);
+            }
+            KillInstallUpdater();
+            KillProcesses(names);
+            Thread.Sleep(500);
+            return AllGone(names);
         }
         static void CopyDir(string src, string dst)
         {
@@ -988,16 +1069,27 @@ namespace Meddle
                     if (back == null || back.Length != kv.Value.Length) throw new Exception("verify failed: size mismatch for " + kv.Key);
                 }
                 log("Info", "Rebuilt archive verified (" + count + " entries). Installing...");
-                if (!File.Exists(BackupPath))
+                bool haveBackup = File.Exists(BackupPath);
+                if (!haveBackup)
                 {
-                    File.Copy(AsarPath, BackupPath, false);
                     string unpackedSrc = Path.Combine(ResDir, "app.asar.unpacked");
                     string unpackedDst = unpackedSrc + ".pre-patch-backup";
-                    if (Directory.Exists(unpackedSrc) && !Directory.Exists(unpackedDst)) CopyDir(unpackedSrc, unpackedDst);
-                    log("Info", "Backup written: app.asar.pre-patch-backup");
+                    if (Directory.Exists(unpackedSrc) && !Directory.Exists(unpackedDst))
+                    {
+                        CopyDir(unpackedSrc, unpackedDst);
+                        log("Info", "Backup written: app.asar.pre-patch-backup");
+                    }
                 }
-                File.Copy(tmp, AsarPath, true);
-                hash = AsarArchive.HexSha256(File.ReadAllBytes(AsarPath));
+                // Atomic swap. The old patched file goes to a throwaway name, which is deleted
+                // afterwards, so an existing pristine backup is never overwritten.
+                string oldTmp = AsarPath + ".old-tmp";
+                try
+                {
+                    if (haveBackup) File.Replace(tmp, AsarPath, oldTmp);
+                    else File.Replace(tmp, AsarPath, BackupPath);
+                }
+                finally { try { if (File.Exists(oldTmp)) File.Delete(oldTmp); } catch { } }
+                hash = AsarArchive.Sha256File(AsarPath);
                 log("Success", "Patched ASAR installed. sha256=" + hash);
             }
             finally
@@ -1014,15 +1106,24 @@ namespace Meddle
                 if (!autoClose) throw new Exception("Medal is running — close it first.");
                 if (!CloseMedal(log)) throw new Exception("could not close Medal.");
             }
-            File.Copy(BackupPath, AsarPath, true);
+            string tmp = AsarPath + ".restore-tmp";
+            try
+            {
+                File.Copy(BackupPath, tmp, true);
+                File.Replace(tmp, AsarPath, null);
+            }
+            finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
             string unpackedDst = Path.Combine(ResDir, "app.asar.unpacked.pre-patch-backup");
             string unpackedSrc = Path.Combine(ResDir, "app.asar.unpacked");
             if (Directory.Exists(unpackedDst))
             {
+                string staged = unpackedSrc + ".restore-tmp";
+                if (Directory.Exists(staged)) Directory.Delete(staged, true);
+                CopyDir(unpackedDst, staged);
                 if (Directory.Exists(unpackedSrc)) Directory.Delete(unpackedSrc, true);
-                CopyDir(unpackedDst, unpackedSrc);
+                Directory.Move(staged, unpackedSrc);
             }
-            string hash = AsarArchive.HexSha256(File.ReadAllBytes(AsarPath));
+            string hash = AsarArchive.Sha256File(AsarPath);
             log("Success", "Original ASAR restored. sha256=" + hash);
             return hash;
         }

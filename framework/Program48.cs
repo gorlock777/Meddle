@@ -299,6 +299,7 @@ namespace Meddle48
         TextBox pathBox;
         Button btnPatch, btnRestore, btnLaunch;
         CheckSquare autoClose;
+        ToolTip featureTip = new ToolTip();
         WheelViewport featuresView, logView;
         Panel featuresInner, logInner;
         public List<string> logLines = new List<string>();
@@ -311,12 +312,16 @@ namespace Meddle48
 
         const int W = 1125, H = 875;
 
+        string SettingsFile { get { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? ".", "meddle-patches.txt"); } }
+
         public MainForm()
         {
             Text = "Meddle";
             ShowInTaskbar = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(W, H);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96f, 96f);
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Palette.Bg;
             StartPosition = FormStartPosition.CenterScreen;
@@ -355,8 +360,9 @@ namespace Meddle48
         {
             GraphicsPath path = new GraphicsPath();
             int r = 8;
-            path.AddArc(0, 0, r, r, 180, 90); path.AddArc(W - r, 0, r, r, 270, 90);
-            path.AddArc(W - r, H - r, r, r, 0, 90); path.AddArc(0, H - r, r, r, 90, 90);
+            int w = ClientSize.Width, h = ClientSize.Height;
+            path.AddArc(0, 0, r, r, 180, 90); path.AddArc(w - r, 0, r, r, 270, 90);
+            path.AddArc(w - r, h - r, r, r, 0, 90); path.AddArc(0, h - r, r, r, 90, 90);
             path.CloseFigure();
             Region = new Region(path);
         }
@@ -548,12 +554,14 @@ namespace Meddle48
             foreach (PatchDef p in ordered)
             {
                 CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7), Checked = p.DefaultOn };
-                sw.OnChanged = UpdateCount;
+                sw.OnChanged = OnToggleChanged;
                 toggles[p.Id] = sw;
                 featuresInner.Controls.Add(sw);
                 Label name = MkLabel(p.Name, 11f, FontStyle.Bold, p.Risky ? Palette.Warn : Palette.Text, 34, y, 700);
                 name.AutoSize = true;
                 featuresInner.Controls.Add(name);
+                featureTip.SetToolTip(name, p.Desc);
+                featureTip.SetToolTip(sw, p.Desc);
                 if (p.Risky)
                 {
                     Label badge = MkLabel("risky, off by default", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
@@ -568,6 +576,35 @@ namespace Meddle48
             featuresView.Offset = 0;
             featuresView.Clamp();
             featuresInner.Top = 0;
+            LoadToggles();
+        }
+        void OnToggleChanged()
+        {
+            UpdateCount();
+            SaveToggles();
+        }
+        void LoadToggles()
+        {
+            if (!File.Exists(SettingsFile)) return;
+            try
+            {
+                HashSet<string> ids = new HashSet<string>(File.ReadAllLines(SettingsFile), StringComparer.Ordinal);
+                foreach (KeyValuePair<string, CheckSquare> kv in toggles)
+                    kv.Value.Checked = ids.Contains(kv.Key);
+                UpdateCount();
+            }
+            catch { }
+        }
+        void SaveToggles()
+        {
+            try
+            {
+                List<string> lines = new List<string>();
+                foreach (KeyValuePair<string, CheckSquare> kv in toggles)
+                    if (kv.Value.Checked) lines.Add(kv.Key);
+                File.WriteAllLines(SettingsFile, lines.ToArray());
+            }
+            catch { }
         }
         void UpdateCount()
         {
@@ -610,8 +647,8 @@ namespace Meddle48
                 FileInfo bakInfo = new FileInfo(Engine.BackupPath);
                 string key = Engine.AsarPath + "|" + curInfo.Length + "|" + curInfo.LastWriteTimeUtc.Ticks + "|" + bakInfo.Length + "|" + bakInfo.LastWriteTimeUtc.Ticks;
                 if (key == lastPatchCacheKey) return lastPatchCacheVal;
-                string cur = AsarArchive.HexSha256(File.ReadAllBytes(Engine.AsarPath));
-                string bak = AsarArchive.HexSha256(File.ReadAllBytes(Engine.BackupPath));
+                string cur = AsarArchive.Sha256File(Engine.AsarPath);
+                string bak = AsarArchive.Sha256File(Engine.BackupPath);
                 lastPatchCacheKey = key;
                 lastPatchCacheVal = cur != bak;
                 return lastPatchCacheVal;
@@ -650,6 +687,11 @@ namespace Meddle48
             btnRestore.Enabled = !busy && File.Exists(Engine.BackupPath);
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            SetRoundedRegion();
+        }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (isBusy)
@@ -670,6 +712,7 @@ namespace Meddle48
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             if (statusTimer != null) { statusTimer.Stop(); statusTimer.Dispose(); statusTimer = null; }
+            if (featureTip != null) featureTip.Dispose();
             Application.RemoveMessageFilter(this);
             base.OnFormClosed(e);
         }
