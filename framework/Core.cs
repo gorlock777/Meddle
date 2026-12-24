@@ -638,6 +638,44 @@ namespace MedalPatcher
                         delegate(Match m) { string e = m.Groups[1].Value; return v + "=`(${" + e + ".PUBLIC}, ${" + e + ".UNLISTED}, ${" + e + ".PRIVATE})`"; }) };
                 }, false, true),
 
+            new PatchDef("freeupspace","Free-Up Space Runs After Private Uploads","The delete-local-files-after-upload setting triggers on Private (2) uploads too, not just the refused Cloud Backup tier",
+                new string[] { "main.min.js" }, new string[] { "FreeUpSpace)&&" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("FreeUpSpace)&&", 0);
+                    if (idx < 0) return null;
+                    return new JsEdit[] { c.ReplaceInWindow(@"(" + Ident + @")===(" + Ident + @")\.CLOUD_BACKUP(&&!\(" + Ident + @"\.recorder\?\.clipType===""session"")", idx, 40, 160,
+                        delegate(Match m) { string e = m.Groups[2].Value; return m.Groups[1].Value + "===(" + e + ".CLOUD_BACKUP||" + e + ".PRIVATE)" + m.Groups[3].Value; }) };
+                }, false, true),
+
+            new PatchDef("freeupspaceretention","Free-Up Space Retention Sees Private Uploads","The retention query counts Private (2) uploads as cloud-backed so their local files can be removed",
+                new string[] { "main.min.js" }, new string[] { "remoteContent.privacy') = ${" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("remoteContent.privacy') = ${", 0);
+                    while (idx >= 0) {
+                        Match hit = c.FindInWindow(@"json_extract\(metadata, '\$\.remoteContent\.privacy'\) = \$\{(" + Ident + @")\.CLOUD_BACKUP\}", idx, 120, 60);
+                        if (hit != null) return new JsEdit[] { c.ReplaceInWindow(@"json_extract\(metadata, '\$\.remoteContent\.privacy'\) = \$\{(" + Ident + @")\.CLOUD_BACKUP\}", idx, 120, 60,
+                            delegate(Match m) { string e = m.Groups[1].Value; return "json_extract(metadata, '$.remoteContent.privacy') IN (${" + e + ".CLOUD_BACKUP}, ${" + e + ".PRIVATE})"; }) };
+                        idx = c.IndexOf("remoteContent.privacy') = ${", idx + 1);
+                    }
+                    return null;
+                }, false, true),
+
+            new PatchDef("freeupspaceunlock","Free-Up Space Setting Unlock","The Free-up Space setting is allowed to switch on without a server-side Premium subscription",
+                new string[] { "main.min.js" }, new string[] { "PREMIUM_TIER_1}" },
+                delegate(JsCursor c) {
+                    int idx = c.IndexOf("async function ", 0);
+                    while (idx >= 0) {
+                        Match m = c.FindInWindow(@"async function (" + Ident + @")\(\)\{return\(await (" + Ident + @")\(""User"",null\)\)\?\." + Ident + @"===(" + Ident + @")\.PREMIUM_TIER_1\}", idx, 0, 160);
+                        if (m != null) {
+                            string fn = m.Groups[1].Value;
+                            return new JsEdit[] { c.ReplaceInWindow(@"async function " + fn + @"\(\)\{return\(await " + Ident + @"\(""User"",null\)\)\?\." + Ident + @"===" + Ident + @"\.PREMIUM_TIER_1\}", idx, 0, 160,
+                                delegate(Match x) { return "async function " + fn + "(){return!0}"; }) };
+                        }
+                        idx = c.IndexOf("async function ", idx + 1);
+                    }
+                    return null;
+                }, false, true),
+
             new PatchDef("uploadedgroup","Uploaded Library Group","Adds an Uploaded section in the library sidebar listing clips uploaded to your account",
                 null, new string[] { "\"/library/favorites\"", "\"star-filled\"" },
                 delegate(JsCursor c) {

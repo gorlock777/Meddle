@@ -85,11 +85,19 @@ namespace Meddle48
             p.CloseFigure();
             return p;
         }
-        protected override void OnMouseClick(MouseEventArgs e)
+        protected override void OnMouseDown(MouseEventArgs e)
         {
-            Checked = !Checked;
-            Invalidate();
-            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                Checked = !Checked;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x00F5) { Checked = !Checked; Invalidate(); return; } // BM_CLICK
+            base.WndProc(ref m);
         }
     }
 
@@ -521,7 +529,10 @@ namespace Meddle48
         void BuildFeatureRows()
         {
             int y = 16;
-            foreach (PatchDef p in Patches.All)
+            List<PatchDef> ordered = new List<PatchDef>();
+            foreach (PatchDef p in Patches.All) if (p.Risky) ordered.Add(p);
+            foreach (PatchDef p in Patches.All) if (!p.Risky) ordered.Add(p);
+            foreach (PatchDef p in ordered)
             {
                 CheckSquare sw = new CheckSquare { Location = new Point(4, y + 7), Checked = p.DefaultOn };
                 toggles[p.Id] = sw;
@@ -737,7 +748,21 @@ namespace Meddle48
         static int Main(string[] args)
         {
             foreach (string a in args)
+            {
                 if (a == "--selftest") return Engine.SelfTest();
+                if (a == "--apply-all")
+                {
+                    try
+                    {
+                        if (!Engine.Detect(null)) throw new Exception("Medal install not found.");
+                        string hash = Engine.Patch(new List<PatchDef>(Patches.All), delegate (string t, string m) { Console.WriteLine("[" + t + "] " + m); }, true,
+                            System.IO.File.Exists(Engine.BackupPath) ? Engine.BackupPath : null);
+                        Console.WriteLine("installed " + hash);
+                        return 0;
+                    }
+                    catch (Exception ex) { Console.WriteLine("[ERROR] " + ex.Message); return 1; }
+                }
+            }
             Fonts.Init();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
