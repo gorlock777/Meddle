@@ -427,7 +427,7 @@ namespace Meddle
 
         public static List<PatchDef> All = new List<PatchDef>
         {
-            new PatchDef("premiumui","Premium status","Makes the client treat your account as Premium. Hides upgrade prompts and opens the premium tabs, dialogs and controls in your local app. Your account on Medal's servers is unchanged.",
+            new PatchDef("premiumui","Premium status","Example: your app stops asking you to upgrade and premium tabs open. Treats your local client as Premium without changing your account.",
                 null, new string[] { ".PREMIUM_TIER_1" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("premiumType===", 0);
@@ -440,7 +440,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("caps","Capabilities","Lifts the client-side upload length, resolution and frame-rate caps, and enables clean downloads, ad skipping and watermark controls.",
+            new PatchDef("caps","Capabilities","Example: a 4K, 30-minute clip can upload instead of being cut off. Removes the client-side length, resolution and frame-rate limits.",
                 null, new string[] { "return{capabilities:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("return{capabilities:", 0);
@@ -449,7 +449,7 @@ namespace Meddle
                         delegate(Match m) { return "return{capabilities:{...(" + m.Groups[1].Value + ")," + AllCaps + "},isLoading:" + m.Groups[2].Value + ",isError:" + m.Groups[3].Value + "}"; }) };
                 }),
 
-            new PatchDef("cleandl","Clean downloads","Downloads come without the Medal watermark, in the resolutions the dialog offers.",
+            new PatchDef("cleandl","Clean downloads","Example: you download a clip and get the file without a watermark. Forces the clean option in the download dialog.",
                 null, new string[] { ".DOWNLOAD_WITHOUT_WATERMARK]" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".DOWNLOAD_WITHOUT_WATERMARK]", 0);
@@ -458,7 +458,7 @@ namespace Meddle
                         delegate(Match m) { return m.Groups[1].Value + "=!0"; }) };
                 }),
 
-            new PatchDef("screenrec","Screen recording uploads","Lets screen recordings be uploaded instead of staying on your PC only.",
+            new PatchDef("screenrec","Screen recording uploads","Example: a screen recording you made can be uploaded to your account. Removes the local block that kept them on your PC.",
                 new string[] { "main.min.js" }, new string[] { "userCapabilities", "UPLOAD_SCREEN_RECORDINGS" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("ir(\"userCapabilities\")", 0);
@@ -468,7 +468,7 @@ namespace Meddle
                         delegate(Match m) { return m.Groups[1].Value + "=!!" + m.Groups[2].Value; }) };
                 }),
 
-            new PatchDef("backgrounds","Profile backgrounds","Every profile background shows as unlocked and can be saved.",
+            new PatchDef("backgrounds","Profile backgrounds","Example: every profile background shows as unlocked and saves when you pick it.",
                 null, new string[] { "getUserBackgrounds:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getUserBackgrounds:", 0);
@@ -477,7 +477,7 @@ namespace Meddle
                         delegate(Match m) { return "getUserBackgrounds:" + m.Groups[1].Value + ".query({query:" + m.Groups[2].Value + "=>`users/${" + m.Groups[2].Value + "}/backgrounds`,transformResponse:" + m.Groups[2].Value + "=>(" + m.Groups[2].Value + ".items??[]).map(r=>({...r,unlocked:!0}))})"; }) };
                 }),
 
-            new PatchDef("billing","Billing plan","The billing page shows an active yearly Premium plan instead of an upgrade offer.",
+            new PatchDef("billing","Billing plan","Example: the billing page shows an active yearly plan instead of an upgrade button.",
                 null, new string[] { "getPremiumSubscription:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getPremiumSubscription:", 0);
@@ -486,7 +486,7 @@ namespace Meddle
                         delegate(Match m) { return "getPremiumSubscription:" + m.Groups[1].Value + ".query({query:()=>\"premium/subscription\",transformResponse:e=>({...e,premiumType:\"PREMIUM_TIER_1\",active:!0,endsAt:null,pastDue:!1,trialActive:!1,billingCycle:\"YEARLY\",paymentProcessor:\"PADDLE_BILLING\"}),providesTags:[\"PremiumSubscription\"]})"; }) };
                 }),
 
-            new PatchDef("badgeprofile","Profile badge","Adds a Premium badge to your own profile header. Local view only.",
+            new PatchDef("badgeprofile","Profile badge","Example: a Premium badge appears next to your name on your own profile. Only you see it.",
                 null, new string[] { "enter-username", "isUsersProfile:", "size:18" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"enter-username\"", 0);
@@ -500,7 +500,7 @@ namespace Meddle
                         delegate(Match m) { return "(0," + m.Groups[1].Value + ".jsx)(" + m.Groups[2].Value + ",{roles:" + ownVar + "?[..." + m.Groups[3].Value + "," + SynthRole + "]:" + m.Groups[3].Value + ",size:18})"; }) };
                 }),
 
-            new PatchDef("badgechat","Chat badge","Adds a Premium badge next to your own name in chat. Local view only.",
+            new PatchDef("badgechat","Chat badge","Example: a Premium badge appears next to your own messages in chat. Only you see it.",
                 null, new string[] { "authorBadge:", "?.userId)??[])" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("?.get(", 0);
@@ -517,7 +517,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("badgechat2","Chat preview badge","Adds the badge to the chat composer preview too.",
+            new PatchDef("badgechat2","Chat preview badge","Example: the badge also shows in the chat message preview before you send it.",
                 null, new string[] { "authorBadge:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("authorBadge:", 0);
@@ -530,7 +530,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("badgehub","Premium hub badge","Shows the Premium badge artwork on the premium hub header.",
+            new PatchDef("badgehub","Premium hub badge","Example: the Premium hub header shows the badge artwork instead of an empty spot.",
                 new string[] { "chunks/renderer-Premium.js" }, new string[] { "DqWWsLN9b" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("DqWWsLN9b", 0);
@@ -539,7 +539,7 @@ namespace Meddle
                         delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "?.roles?" + m.Groups[2].Value + ".roles.find(" + m.Groups[3].Value + "=>" + m.Groups[3].Value + ".id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"; }) };
                 }),
 
-            new PatchDef("no605","Cloud uploads","Uploads that ask for cloud or library storage are saved as Private (2) instead, so the server's 403 premium error does not stop them.",
+            new PatchDef("no605","Cloud uploads","Example: an upload that would fail with a 403 premium error is saved as Private instead. Requests for cloud or library storage become Private (2).",
                 new string[] { "main.min.js" }, new string[] { ".EPHEMERAL" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".privacy=", 0);
@@ -552,7 +552,7 @@ namespace Meddle
                     return null;
                 }, false, true),
 
-            new PatchDef("cloudbutton","Sync to Cloud button","The Sync to Cloud button uploads clips as Private (2) instead of Cloud Backup (4).",
+            new PatchDef("cloudbutton","Sync to Cloud button","Example: Sync to Cloud saves the clip as a Private upload instead of the refused Cloud Backup tier.",
                 null, new string[] { "uploaded new content for cloud sync" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("uploaded new content for cloud sync", 0);
@@ -564,7 +564,7 @@ namespace Meddle
                         }) };
                 }, false, true),
 
-            new PatchDef("cloudsync","Library Cloud Sync","Library Cloud Sync uploads clips as Private (2) instead of Cloud Backup (4).",
+            new PatchDef("cloudsync","Library Cloud Sync","Example: Library Cloud Sync uploads each clip as Private instead of Cloud Backup, so the batch run does not hit the premium error.",
                 new string[] { "main.min.js" }, new string[] { ".CLOUD_BACKUP})" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".CLOUD_BACKUP})", 0);
@@ -577,7 +577,7 @@ namespace Meddle
                     return null;
                 }, false, true),
 
-            new PatchDef("cloudsyncquery","Cloud Sync eligibility","Cloud Sync treats already Private clips as synced, so it does not upload them again.",
+            new PatchDef("cloudsyncquery","Cloud Sync eligibility","Example: a clip already synced as Private is not picked up and uploaded again on the next sync pass.",
                 new string[] { "main.min.js" }, new string[] { "NOT IN ${" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("NOT IN ${", 0);
@@ -591,7 +591,7 @@ namespace Meddle
                         delegate(Match m) { string e = m.Groups[1].Value; return v + "=`(${" + e + ".PUBLIC}, ${" + e + ".UNLISTED}, ${" + e + ".PRIVATE})`"; }) };
                 }, false, true),
 
-            new PatchDef("freeupspace","Free-up Space after upload","Runs Medal's delete-original-files pass after Private uploads too, not just Cloud Backup.",
+            new PatchDef("freeupspace","Free-up Space after upload","Example: after a Private upload finishes, Medal runs the delete-local-files pass instead of skipping it.",
                 new string[] { "main.min.js" }, new string[] { "FreeUpSpace)&&" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("FreeUpSpace)&&", 0);
@@ -600,7 +600,7 @@ namespace Meddle
                         delegate(Match m) { string e = m.Groups[2].Value; return m.Groups[1].Value + "===(" + e + ".CLOUD_BACKUP||" + e + ".PRIVATE)" + m.Groups[3].Value; }) };
                 }, false, true),
 
-            new PatchDef("freeupspaceretention","Auto delete after 5 GB limit","Counts Private uploads in the 5 GB retention budget, so their local files can be removed once it is exceeded.",
+            new PatchDef("freeupspaceretention","Auto delete after 5 GB limit","Example: Private uploads count toward the 5 GB budget, so the oldest local files get removed once you go over it.",
                 new string[] { "main.min.js" }, new string[] { "remoteContent.privacy') = ${" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("remoteContent.privacy') = ${", 0);
@@ -613,7 +613,7 @@ namespace Meddle
                     return null;
                 }, false, true),
 
-            new PatchDef("freeupspaceunlock","Free-up Space setting","Lets the Free-up Space setting switch on without a server-side Premium check.",
+            new PatchDef("freeupspaceunlock","Free-up Space setting","Example: the Free-up Space switch turns on without a server-side premium check.",
                 new string[] { "main.min.js" }, new string[] { "PREMIUM_TIER_1}" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("async function ", 0);
@@ -629,7 +629,7 @@ namespace Meddle
                     return null;
                 }, false, true),
 
-            new PatchDef("uploadedgroup","Uploaded sidebar","Adds an Uploaded entry to the library sidebar.",
+            new PatchDef("uploadedgroup","Uploaded sidebar","Example: an Uploaded entry appears in your library sidebar under Collections.",
                 null, new string[] { "\"/library/favorites\"", "\"star-filled\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("path:\"/library/favorites\",icon:\"star-filled\"", 0);
@@ -641,7 +641,7 @@ namespace Meddle
                         }) };
                 }),
 
-            new PatchDef("uploadedroute","Uploaded filter","Uploaded lists clips held on Medal: Private uploads plus the unlisted and ephemeral link states, so shared clips stay listed.",
+            new PatchDef("uploadedroute","Uploaded filter","Example: clips you uploaded as Private (and links you shared) show up under Uploaded and stay there.",
                 null, new string[] { "matchMetadata:{isFavorited:1}" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("matchMetadata:{isFavorited:1}", 0);
@@ -652,7 +652,7 @@ namespace Meddle
                         }) };
                 }),
 
-            new PatchDef("capsdata","Cached capabilities","Applies the same capability flags to the cached server data that library ad code reads.",
+            new PatchDef("capsdata","Cached capabilities","Example: library ad code sees skipAds as on, matching the rest of the app.",
                 null, new string[] { "getCapabilities:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getCapabilities:", 0);
@@ -665,7 +665,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("audienceselect","Post audience picker","Always shows the audience picker in the post dialog, for any clip.",
+            new PatchDef("audienceselect","Post audience picker","Example: the post dialog shows the audience picker for every clip, not just projects.",
                 null, new string[] { "clip-audience-link-only", "onValueChange:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("clip-audience-link-only", 0);
@@ -678,7 +678,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("clipprivate","Clip page audience","Adds a Private option to the clip page audience picker.",
+            new PatchDef("clipprivate","Clip page audience","Example: the clip page audience picker gains a Private option so you can switch an existing clip.",
                 null, new string[] { "clip-audience-link-only", "size:16" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"clip-audience-link-only\"", 0);
@@ -694,7 +694,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("permalinks","Copy Link privacy","Copy Link creates Unlisted links instead of expiring Ephemeral ones.",
+            new PatchDef("permalinks","Copy Link privacy","Example: Copy Link gives an Unlisted link with no 14-day expiry.",
                 null, new string[] { "first-use-and-sharing-overhaul", ".UNLISTED:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("first-use-and-sharing-overhaul", 0);
@@ -707,7 +707,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("permalinks2","Copy Link re-upload","The card menu Copy Link re-upload uses the permanent link privacy.",
+            new PatchDef("permalinks2","Copy Link re-upload","Example: copying a link from the card menu uploads with the permanent privacy when a fresh upload is needed.",
                 null, new string[] { "contentShareUrl", ".enqueueUpload(" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("contentShareUrl", 0);
@@ -724,7 +724,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("permalinks3","Preview Copy Link","The preview modal Copy Link uses the permanent link privacy too.",
+            new PatchDef("permalinks3","Preview Copy Link","Example: the preview modal Copy Link button does the same permanent-link privacy.",
                 null, new string[] { "destination:\"copy-link\"", ".enqueueUpload(" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("destination:\"copy-link\"", 0);
@@ -741,7 +741,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("hidecardsync","Card sync icon","Hides the card sync icon once a clip is uploaded.",
+            new PatchDef("hidecardsync","Card sync icon","Example: a clip you already uploaded no longer shows the cloud sync icon on its card.",
                 null, new string[] { "library-card-button-sync", "uploadProgress:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("library-card-button-sync", 0);
@@ -765,7 +765,7 @@ namespace Meddle
                         delegate(Match m) { return m.Groups[1].Value + m.Groups[2].Value + "&&!" + uploadedExpr + m.Groups[3].Value; }) };
                 }),
 
-            new PatchDef("hidecardsync2","Card menu sync row","Hides the Sync to Cloud row in the card context menu after upload.",
+            new PatchDef("hidecardsync2","Card menu sync row","Example: the Sync to Cloud row disappears from the card menu after upload.",
                 null, new string[] { "sync-to-cloud", "clipType===\"session\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"sync-to-cloud\"", 0);
@@ -781,7 +781,7 @@ namespace Meddle
                         delegate(Match m) { return m.Value.Substring(0, m.Value.Length - 2) + "&&!" + check + ")?"; }) };
                 }),
 
-            new PatchDef("hidecardsync3","Share menu sync row","Hides the Sync to Cloud row in the share menu after upload.",
+            new PatchDef("hidecardsync3","Share menu sync row","Example: the Sync to Cloud row disappears from the share menu after upload.",
                 null, new string[] { ".current.length>0:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".current.length>0:", 0);
@@ -799,7 +799,7 @@ namespace Meddle
                     return null;
                 }),
 
-            new PatchDef("hidebackupnow","Back up now button","Removes the idle Back up now button; the progress row still shows while running.",
+            new PatchDef("hidebackupnow","Back up now button","Example: the idle Back up now button is gone; progress still shows while a backup runs.",
                 null, new string[] { "library-backup-running", "library-backup-now" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("library-backup-running", 0);
@@ -808,7 +808,7 @@ namespace Meddle
                         delegate(Match m) { return "(" + m.Groups[1].Value + ")&&(0," + m.Groups[2].Value + ".jsxs)(" + m.Groups[3].Value + ",{"; }) };
                 }),
 
-            new PatchDef("upgradelink","Expiring link upgrade","Copying an expiring link again turns it into a permanent Unlisted link.",
+            new PatchDef("upgradelink","Expiring link upgrade","Example: copying an old expiring link again turns it into a permanent Unlisted link.",
                 null, new string[] { "\"privacy change\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("\"privacy change\"", 0);
