@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace MedalPatcher
+namespace Meddle
 {
     // ---------------- minimal JSON (ordered) ----------------
     abstract class JVal { }
@@ -36,12 +36,12 @@ namespace MedalPatcher
                     Ws(s, ref i);
                     string k = ParseStr(s, ref i);
                     Ws(s, ref i);
-                    if (s[i] != ':') throw new Exception("expected ':' in JSON");
+                    if (i >= s.Length || s[i] != ':') throw new Exception("expected ':' in JSON");
                     i++;
                     o.Items.Add(new KeyValuePair<string, JVal>(k, ParseVal(s, ref i)));
                     Ws(s, ref i);
-                    if (s[i] == ',') { i++; continue; }
-                    if (s[i] == '}') { i++; break; }
+                    if (i < s.Length && s[i] == ',') { i++; continue; }
+                    if (i < s.Length && s[i] == '}') { i++; break; }
                     throw new Exception("expected ',' or '}' in JSON");
                 }
                 return o;
@@ -54,8 +54,8 @@ namespace MedalPatcher
                 {
                     a.Items.Add(ParseVal(s, ref i));
                     Ws(s, ref i);
-                    if (s[i] == ',') { i++; continue; }
-                    if (s[i] == ']') { i++; break; }
+                    if (i < s.Length && s[i] == ',') { i++; continue; }
+                    if (i < s.Length && s[i] == ']') { i++; break; }
                     throw new Exception("expected ',' or ']' in JSON");
                 }
                 return a;
@@ -66,11 +66,13 @@ namespace MedalPatcher
             if (c == 'n') { i += 4; return new JNull(); }
             int start = i;
             while (i < s.Length && "-+0123456789.eE".IndexOf(s[i]) >= 0) i++;
-            return new JNum(long.Parse(s.Substring(start, i - start)));
+            long num;
+            if (!long.TryParse(s.Substring(start, i - start), out num)) throw new Exception("unsupported number in JSON");
+            return new JNum(num);
         }
         static string ParseStr(string s, ref int i)
         {
-            if (s[i] != '"') throw new Exception("expected string in JSON");
+            if (i >= s.Length || s[i] != '"') throw new Exception("expected string in JSON");
             i++;
             StringBuilder sb = new StringBuilder();
             while (i < s.Length)
@@ -79,13 +81,17 @@ namespace MedalPatcher
                 if (c == '"') break;
                 if (c == '\\')
                 {
-                    char e = s[i++];
+                    char e = i < s.Length ? s[i++] : '\0';
                     if (e == 'n') sb.Append('\n');
                     else if (e == 't') sb.Append('\t');
                     else if (e == 'r') sb.Append('\r');
                     else if (e == 'b') sb.Append('\b');
                     else if (e == 'f') sb.Append('\f');
-                    else if (e == 'u') { sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16)); i += 4; }
+                    else if (e == 'u')
+                    {
+                        if (i + 4 > s.Length) throw new Exception("truncated unicode escape in JSON");
+                        sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16)); i += 4;
+                    }
                     else sb.Append(e);
                 }
                 else sb.Append(c);
@@ -185,11 +191,12 @@ namespace MedalPatcher
         }
         public byte[] GetContent(AsarFile f)
         {
-            JVal sizeV = JX.Get(f.Node, "size");
-            JVal offV = JX.Get(f.Node, "offset");
+            JNum sizeV = JX.Get(f.Node, "size") as JNum;
+            JStr offV = JX.Get(f.Node, "offset") as JStr;
             if (sizeV == null || offV == null) return null;
-            long size = ((JNum)sizeV).V;
-            long off = long.Parse(((JStr)offV).V);
+            long size = sizeV.V;
+            long off;
+            if (!long.TryParse(offV.V, out off)) return null;
             byte[] buf = new byte[size];
             Array.Copy(Raw, DataStart + off, buf, 0, size);
             return buf;
@@ -251,6 +258,7 @@ namespace MedalPatcher
                 byte[] content;
                 if (patchedContents != null && patchedContents.ContainsKey(f.Path)) content = patchedContents[f.Path];
                 else content = GetContent(f);
+                if (content == null) throw new Exception("ASAR entry has no content: " + f.Path);
                 long off = data.Position;
                 data.Write(content, 0, content.Length);
                 JX.Set(node, "size", new JNum(content.Length));
@@ -299,7 +307,7 @@ namespace MedalPatcher
         }
     }
 
-    // ---------------- structural JS cursor (Wand-Enhancer style) ----------------
+    // ---------------- structural JS cursor ----------------
     class JsEdit
     {
         public int Start, Length;
@@ -325,14 +333,6 @@ namespace MedalPatcher
         public int LastIndexOf(string value, int from)
         { return from < 0 ? -1 : Text.LastIndexOf(value, Math.Min(from, Text.Length - 1), StringComparison.Ordinal); }
 
-        public string Slice(int start, int end)
-        {
-            if (start < 0) start = 0;
-            if (end > Text.Length) end = Text.Length;
-            if (end <= start) return "";
-            return Text.Substring(start, end - start);
-        }
-
         public Match FindInWindow(string pattern, int center, int before, int after)
         {
             int start = Math.Max(0, center - before);
@@ -353,73 +353,6 @@ namespace MedalPatcher
             return new JsEdit(start + m.Index, m.Length, build(m));
         }
 
-        public int MatchClose(int openIndex)
-        {
-            char open = Text[openIndex];
-            char close = open == '{' ? '}' : (open == '(' ? ')' : ']');
-            int depth = 0;
-            for (int i = openIndex; i < Text.Length;)
-            {
-                char c = Text[i];
-                if (c == open) { depth++; i++; }
-                else if (c == close) { if (--depth == 0) return i; i++; }
-                else i = SkipToken(i);
-            }
-            return -1;
-        }
-
-        int SkipToken(int i)
-        {
-            char c = Text[i];
-            if (c == '"' || c == '\'' || c == '`') return SkipString(i, c);
-            if (c != '/' || i + 1 >= Text.Length) return i + 1;
-            char n = Text[i + 1];
-            if (n == '/') { int e = Text.IndexOf('\n', i); return e < 0 ? Text.Length : e + 1; }
-            if (n == '*') { int e = Text.IndexOf("*/", i + 2, StringComparison.Ordinal); return e < 0 ? Text.Length : e + 2; }
-            return StartsRegexLiteral(i) ? SkipRegexLiteral(i) : i + 1;
-        }
-
-        int SkipString(int i, char quote)
-        {
-            for (int k = i + 1; k < Text.Length; k++)
-            {
-                char c = Text[k];
-                if (c == '\\') k++;
-                else if (c == quote) return k + 1;
-                else if (quote == '`' && c == '$' && k + 1 < Text.Length && Text[k + 1] == '{')
-                { int end = MatchClose(k + 1); k = end < 0 ? Text.Length : end; }
-            }
-            return Text.Length;
-        }
-
-        int SkipRegexLiteral(int i)
-        {
-            bool inClass = false;
-            for (int k = i + 1; k < Text.Length; k++)
-            {
-                char c = Text[k];
-                if (c == '\\') k++;
-                else if (c == '[') inClass = true;
-                else if (c == ']') inClass = false;
-                else if (c == '\n') return i + 1;
-                else if (c == '/' && !inClass) return k + 1;
-            }
-            return Text.Length;
-        }
-
-        bool StartsRegexLiteral(int i)
-        {
-            int prev = i - 1;
-            while (prev >= 0 && char.IsWhiteSpace(Text[prev])) prev--;
-            if (prev < 0 || RegexPrecedingChars.IndexOf(Text[prev]) >= 0) return true;
-            if (!IsIdent(Text[prev])) return false;
-            int s = prev;
-            while (s >= 0 && IsIdent(Text[s])) s--;
-            if (s >= 0 && Text[s] == '.') return false;
-            return RegexPrecedingKeywords.Contains(Text.Substring(s + 1, prev - s));
-        }
-
-        static bool IsIdent(char c) { return char.IsLetterOrDigit(c) || c == '_' || c == '$'; }
     }
 
     // ---------------- patches ----------------
@@ -1050,8 +983,9 @@ namespace MedalPatcher
                 {
                     AsarFile f = null;
                     foreach (AsarFile cand in verify.Files) if (cand.Path == kv.Key) { f = cand; break; }
+                    if (f == null) throw new Exception("verify failed: missing entry " + kv.Key);
                     byte[] back = verify.GetContent(f);
-                    if (back.Length != kv.Value.Length) throw new Exception("verify failed: size mismatch for " + kv.Key);
+                    if (back == null || back.Length != kv.Value.Length) throw new Exception("verify failed: size mismatch for " + kv.Key);
                 }
                 log("Info", "Rebuilt archive verified (" + count + " entries). Installing...");
                 if (!File.Exists(BackupPath))
@@ -1092,113 +1026,6 @@ namespace MedalPatcher
             log("Success", "Original ASAR restored. sha256=" + hash);
             return hash;
         }
-        // ---- clip folder routing (settings write, not an ASAR patch) ----
-        public static string GetClipFolderSetting()
-        {
-            try
-            {
-                Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Medal\ClipFolders");
-                if (k != null)
-                {
-                    foreach (string name in k.GetValueNames())
-                    {
-                        string v = k.GetValue(name) as string;
-                        if (!string.IsNullOrEmpty(v)) { k.Close(); return v; }
-                    }
-                    k.Close();
-                }
-            }
-            catch { }
-            return "";
-        }
-        // Medal's KV store encodes strings as msgpack ext: [0xC7|0xC8][len][escaped utf8].
-        // 0xC8 when backslashes are escaped (doubled), 0xC7 when the value is plain.
-        static byte[] EncodeKvString(string value)
-        {
-            string esc = value.IndexOf('\\') >= 0 ? value.Replace("\\", "\\\\") : value;
-            byte[] utf = Encoding.UTF8.GetBytes(esc);
-            if (utf.Length > 255) throw new Exception("clip folder path too long for the settings encoding (>255 bytes)");
-            byte[] outb = new byte[2 + utf.Length];
-            outb[0] = (byte)(value.IndexOf('\\') >= 0 ? 0xC8 : 0xC7);
-            outb[1] = (byte)utf.Length;
-            Array.Copy(utf, 0, outb, 2, utf.Length);
-            return outb;
-        }
-        static string SqliteExe()
-        {
-            string p = Path.Combine(ResDir ?? "", "app.asar.unpacked", "lib", "sqlite3.exe");
-            if (File.Exists(p)) return p;
-            throw new Exception("sqlite3.exe not found next to the install: " + p);
-        }
-        static string RunSqlite(string db, string sql)
-        {
-            ProcessStartInfo psi = new ProcessStartInfo(SqliteExe(), "\"" + db + "\" \"" + sql.Replace("\"", "\"\"") + "\"");
-            psi.UseShellExecute = false;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.CreateNoWindow = true;
-            Process pr = Process.Start(psi);
-            string o = pr.StandardOutput.ReadToEnd();
-            string er = pr.StandardError.ReadToEnd();
-            pr.WaitForExit(20000);
-            if (pr.ExitCode != 0) throw new Exception("sqlite3 failed: " + er.Trim());
-            return o.Trim();
-        }
-        public static void SetClipFolder(string folder, Action<string, string> log, bool autoClose)
-        {
-            if (AsarPath == null) throw new Exception("Medal install not found.");
-            if (IsRunning())
-            {
-                if (!autoClose) throw new Exception("Medal is running — close it first.");
-                if (!CloseMedal(log)) throw new Exception("could not close Medal.");
-            }
-            Directory.CreateDirectory(folder);
-            byte[] enc = EncodeKvString(folder);
-            StringBuilder hex = new StringBuilder();
-            foreach (byte b in enc) hex.Append(b.ToString("X2"));
-            string oldFolder = GetClipFolderSetting();
-            string dbDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Medal");
-            string[] dbs = Directory.GetFiles(dbDir, "medal-*.db");
-            int touched = 0;
-            foreach (string db in dbs)
-            {
-                if (db.IndexOf("guest", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                string has = RunSqlite(db, "SELECT count(*) FROM key_values WHERE key='ClipFolder';");
-                if (has.Trim() != "1") continue;
-                string bak = db + ".pre-clipfolder-backup";
-                if (!File.Exists(bak)) File.Copy(db, bak, false);
-                RunSqlite(db, "INSERT OR REPLACE INTO key_values(key,value) VALUES('ClipFolder',X'" + hex + "'); DELETE FROM key_values WHERE key='ClipFolderVolumeId';");
-                string back = RunSqlite(db, "SELECT hex(value) FROM key_values WHERE key='ClipFolder';").Trim().ToUpperInvariant();
-                if (back != hex.ToString().ToUpperInvariant()) throw new Exception("verify failed: ClipFolder did not persist in " + Path.GetFileName(db));
-                touched++;
-                log("Success", "Clips folder set in " + Path.GetFileName(db) + " (backup: .pre-clipfolder-backup)");
-            }
-            if (touched == 0) throw new Exception("ClipFolder setting not found in any Medal database.");
-            try
-            {
-                Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Medal\ClipFolders", true);
-                if (k != null)
-                {
-                    foreach (string name in k.GetValueNames()) k.SetValue(name, folder, Microsoft.Win32.RegistryValueKind.String);
-                    k.Close();
-                    log("Success", "Clips folder set in registry.");
-                }
-            }
-            catch (Exception ex) { log("Warn", "registry update skipped: " + ex.Message); }
-            try
-            {
-                string oldDb = Path.Combine(oldFolder ?? "", "Databases");
-                string newDb = Path.Combine(folder, "Databases");
-                if (!string.IsNullOrEmpty(oldFolder) && Directory.Exists(oldDb) && !Directory.Exists(newDb))
-                {
-                    CopyDir(oldDb, newDb);
-                    log("Info", "Library database copied to the new clips folder.");
-                }
-            }
-            catch (Exception ex) { log("Warn", "database copy skipped: " + ex.Message); }
-            log("Warn", "If the folder is cloud-synced (OneDrive/Google Drive), pause sync while Medal runs: it writes SQLite databases there.");
-        }
-
         public static int SelfTest()
         {
             string exeDir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
@@ -1216,7 +1043,7 @@ namespace MedalPatcher
                 Dictionary<string, byte[]> patched = Patches.BuildPatchedContents(arc, Patches.All, log);
                 int count;
                 byte[] rebuilt = arc.Rebuild(patched, out count);
-                string tmp = Path.Combine(Path.GetTempPath(), "medal-patcher-selftest.asar");
+                string tmp = Path.Combine(Path.GetTempPath(), "meddle-selftest.asar");
                 try
                 {
                     File.WriteAllBytes(tmp, rebuilt);

@@ -1,4 +1,4 @@
-// Meddle48 - tiny framework-dependent (.NET Framework 4.8 in-box) WinForms build.
+// Meddle - tiny framework-dependent (.NET Framework 4.8 in-box) WinForms build.
 // Build: build.cmd  (csc.exe, references WinForms + Drawing only)
 // Headless verify: Meddle.exe --selftest
 using System;
@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using MedalPatcher;
+using Meddle;
 
 namespace Meddle48
 {
@@ -38,7 +38,6 @@ namespace Meddle48
     class Fonts
     {
         public static FontFamily Family = new FontFamily("Segoe UI");
-        public static void Init() { }
         public static Font F(float size, FontStyle style) { return new Font(Family, size, style); }
     }
 
@@ -95,11 +94,6 @@ namespace Meddle48
                 if (OnChanged != null) OnChanged();
             }
             base.OnMouseDown(e);
-        }
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == 0x00F5) { Checked = !Checked; Invalidate(); if (OnChanged != null) OnChanged(); return; } // BM_CLICK
-            base.WndProc(ref m);
         }
     }
 
@@ -214,12 +208,17 @@ namespace Meddle48
             Inner.Top = -Offset;
             if (bar.Visible) bar.Invalidate();
         }
+        int Snap(int target)
+        {
+            if (RowStep <= 0) return target;
+            return (int)Math.Round((double)target / RowStep) * RowStep;
+        }
         public void ScrollBy(int delta)
         {
             int target = Offset - delta;
             if (RowStep > 0)
             {
-                int snapped = (int)Math.Round((double)target / RowStep) * RowStep;
+                int snapped = Snap(target);
                 if (snapped == Offset && Math.Abs(delta) >= RowStep / 2)
                     snapped = Offset + (delta > 0 ? RowStep : -RowStep);
                 target = snapped;
@@ -275,7 +274,7 @@ namespace Meddle48
                 int thumbH = tr.Height;
                 int track = Math.Max(1, viewH - thumbH);
                 int targetY = Math.Max(0, Math.Min(track, e.Y - thumbH / 2));
-                Offset = (int)((long)targetY * Math.Max(0, contentH - viewH) / track);
+                Offset = Snap((int)((long)targetY * Math.Max(0, contentH - viewH) / track));
                 Clamp();
             }
         }
@@ -287,7 +286,7 @@ namespace Meddle48
             int maxOff = Math.Max(0, contentH - viewH);
             int thumbH = ThumbRect().Height;
             int track = Math.Max(1, viewH - thumbH);
-            Offset = dragStartOffset + (int)((long)(e.Y - dragStartY) * maxOff / track);
+            Offset = Snap(dragStartOffset + (int)((long)(e.Y - dragStartY) * maxOff / track));
             Clamp();
         }
     }
@@ -302,7 +301,6 @@ namespace Meddle48
         CheckSquare autoClose;
         WheelViewport featuresView, logView;
         Panel featuresInner, logInner;
-        List<PillLabel> logPills = new List<PillLabel>();
         public List<string> logLines = new List<string>();
         string lastResolvedAsar;
         bool suppressPathLog;
@@ -315,7 +313,6 @@ namespace Meddle48
 
         public MainForm()
         {
-            Fonts.Init();
             Text = "Meddle";
             ShowInTaskbar = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -325,7 +322,6 @@ namespace Meddle48
             StartPosition = FormStartPosition.CenterScreen;
             Font = Fonts.F(11f, FontStyle.Regular);
             DoubleBuffered = true;
-            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             SetRoundedRegion();
 
             BuildSidebar();
@@ -506,7 +502,8 @@ namespace Meddle48
             // features header
             Label fh = MkLabel("Features", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
             lblCount = MkLabel("", 9.5f, FontStyle.Regular, Palette.Muted, W - 291 - 56 - 120, 134, 120);
-            lblCount.TextAlign = ContentAlignment.MiddleRight;
+            lblCount.Height = 20;
+            lblCount.TextAlign = ContentAlignment.TopRight;
             content.Controls.Add(lblCount);
 
             // features viewport
@@ -563,7 +560,7 @@ namespace Meddle48
                     badge.AutoSize = true;
                     featuresInner.Controls.Add(badge);
                 }
-                Panel sep = new Panel { Location = new Point(34, y + 32), Size = new Size(690, 1), BackColor = PipelineLine() };
+                Panel sep = new Panel { Location = new Point(34, y + 32), Size = new Size(690, 1), BackColor = Palette.Line };
                 featuresInner.Controls.Add(sep);
                 y += 40;
             }
@@ -579,7 +576,6 @@ namespace Meddle48
             foreach (KeyValuePair<string, CheckSquare> kv in toggles) if (kv.Value.Checked) n++;
             lblCount.Text = n + "/" + toggles.Count;
         }
-        static Color PipelineLine() { return Palette.Line; }
 
         void AddLog(string type, string message)
         {
@@ -599,7 +595,6 @@ namespace Meddle48
             else if (type == "Info") fg = Palette.Text;
             PillLabel pill = new PillLabel { Text = message, DotColor = fg, ForeColor = fg, BackColor = Palette.Panel, Location = new Point(0, logInner.Controls.Count == 0 ? 6 : logInner.Controls[logInner.Controls.Count - 1].Bottom + 3) };
             logInner.Controls.Add(pill);
-            logPills.Add(pill);
             logLines.Add("[" + type.ToUpperInvariant() + "] " + message);
             logView.LayoutInner();
             logView.Offset = int.MaxValue; logView.Clamp();
@@ -682,9 +677,9 @@ namespace Meddle48
         void RunPatch()
         {
             List<PatchDef> selected = new List<PatchDef>();
-            foreach (PatchDef p in Patches.All) if (toggles[p.Id].Checked) selected.Add(p);
+            foreach (PatchDef p in Patches.All) if (toggles.ContainsKey(p.Id) && toggles[p.Id].Checked) selected.Add(p);
             if (selected.Count == 0) { AddLog("Warn", "No features selected."); return; }
-            bool autoClose = autoCloseToggleChecked();
+            bool autoClose = this.autoClose.Checked;
             string source = File.Exists(Engine.BackupPath) ? Engine.BackupPath : null;
             if (source != null) AddLog("Info", "Rebuilding from backup (" + selected.Count + " patches)...");
             SetBusy(true);
@@ -707,7 +702,6 @@ namespace Meddle48
                 }
             });
         }
-        bool autoCloseToggleChecked() { return autoClose.Checked; }
 
         void RunRestore()
         {
@@ -775,22 +769,7 @@ namespace Meddle48
         static int Main(string[] args)
         {
             foreach (string a in args)
-            {
                 if (a == "--selftest") return Engine.SelfTest();
-                if (a == "--apply-all")
-                {
-                    try
-                    {
-                        if (!Engine.Detect(null)) throw new Exception("Medal install not found.");
-                        string hash = Engine.Patch(new List<PatchDef>(Patches.All), delegate (string t, string m) { Console.WriteLine("[" + t + "] " + m); }, true,
-                            System.IO.File.Exists(Engine.BackupPath) ? Engine.BackupPath : null);
-                        Console.WriteLine("installed " + hash);
-                        return 0;
-                    }
-                    catch (Exception ex) { Console.WriteLine("[ERROR] " + ex.Message); return 1; }
-                }
-            }
-            Fonts.Init();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
