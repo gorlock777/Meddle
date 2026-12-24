@@ -474,7 +474,7 @@ namespace MedalPatcher
 
         public static List<PatchDef> All = new List<PatchDef>
         {
-            new PatchDef("premiumui","Premium UI Unlock","Makes the client treat your account as having Medal Premium. Upgrade prompts are hidden and the premium tabs, dialogs and controls open in your local copy of Medal. Your account on Medal's servers is not changed.",
+            new PatchDef("premiumui","Act as premium","Makes the client treat your account as having Medal Premium. Upgrade prompts are hidden and the premium tabs, dialogs and controls open in your local copy of Medal. Your account on Medal's servers is not changed.",
                 null, new string[] { ".PREMIUM_TIER_1" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("premiumType===", 0);
@@ -487,7 +487,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("caps","Capabilities Injection","Injects the full set of 13 premium capability flags into the capabilities hook. This removes the client side limits on upload length, resolution and frame rate, enables clean downloads and ad skipping, and unlocks watermark controls. The flags are merged with the server response so other capabilities are kept.",
+            new PatchDef("caps","Lift client upload limits","Injects the full set of 13 premium capability flags into the capabilities hook. This removes the client side limits on upload length, resolution and frame rate, enables clean downloads and ad skipping, and unlocks watermark controls. The flags are merged with the server response so other capabilities are kept.",
                 null, new string[] { "return{capabilities:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("return{capabilities:", 0);
@@ -496,7 +496,7 @@ namespace MedalPatcher
                         delegate(Match m) { return "return{capabilities:{...(" + m.Groups[1].Value + ")," + AllCaps + "},isLoading:" + m.Groups[2].Value + ",isError:" + m.Groups[3].Value + "}"; }) };
                 }),
 
-            new PatchDef("cleandl","Clean Downloads","Forces the clean download option in the download dialog. Medal offers the unwatermarked original file instead of gating it behind a premium check.",
+            new PatchDef("cleandl","Download without watermark","Forces the clean download option in the download dialog. Medal offers the unwatermarked original file instead of gating it behind a premium check.",
                 null, new string[] { ".DOWNLOAD_WITHOUT_WATERMARK]" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".DOWNLOAD_WITHOUT_WATERMARK]", 0);
@@ -505,7 +505,7 @@ namespace MedalPatcher
                         delegate(Match m) { return m.Groups[1].Value + "=!0"; }) };
                 }),
 
-            new PatchDef("screenrec","Screen Recording Upload","Removes the local check that blocks uploading screen recordings. Recordings made with the screen capture mode can be uploaded like normal clips instead of staying only on your PC.",
+            new PatchDef("screenrec","Upload screen recordings","Removes the local check that blocks uploading screen recordings. Recordings made with the screen capture mode can be uploaded like normal clips instead of staying only on your PC.",
                 new string[] { "main.min.js" }, new string[] { "userCapabilities", "UPLOAD_SCREEN_RECORDINGS" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("ir(\"userCapabilities\")", 0);
@@ -515,7 +515,7 @@ namespace MedalPatcher
                         delegate(Match m) { return m.Groups[1].Value + "=!!" + m.Groups[2].Value; }) };
                 }),
 
-            new PatchDef("backgrounds","Profile Backgrounds","Marks every profile background as unlocked in the picker. You can select and save any background without a premium entitlement check in the client.",
+            new PatchDef("backgrounds","Unlock profile backgrounds","Marks every profile background as unlocked in the picker. You can select and save any background without a premium entitlement check in the client.",
                 null, new string[] { "getUserBackgrounds:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getUserBackgrounds:", 0);
@@ -524,7 +524,7 @@ namespace MedalPatcher
                         delegate(Match m) { return "getUserBackgrounds:" + m.Groups[1].Value + ".query({query:" + m.Groups[2].Value + "=>`users/${" + m.Groups[2].Value + "}/backgrounds`,transformResponse:" + m.Groups[2].Value + "=>(" + m.Groups[2].Value + ".items??[]).map(r=>({...r,unlocked:!0}))})"; }) };
                 }),
 
-            new PatchDef("billing","Billing Page Shows Premium","Injects an active Medal Premium plan into the subscription response used by the billing page. Instead of an upgrade offer, the billing screen displays an active yearly plan.",
+            new PatchDef("billing","Show premium on billing page","Injects an active Medal Premium plan into the subscription response used by the billing page. Instead of an upgrade offer, the billing screen displays an active yearly plan.",
                 null, new string[] { "getPremiumSubscription:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getPremiumSubscription:", 0);
@@ -533,7 +533,7 @@ namespace MedalPatcher
                         delegate(Match m) { return "getPremiumSubscription:" + m.Groups[1].Value + ".query({query:()=>\"premium/subscription\",transformResponse:e=>({...e,premiumType:\"PREMIUM_TIER_1\",active:!0,endsAt:null,pastDue:!1,trialActive:!1,billingCycle:\"YEARLY\",paymentProcessor:\"PADDLE_BILLING\"}),providesTags:[\"PremiumSubscription\"]})"; }) };
                 }),
 
-            new PatchDef("badgeprofile","Premium Badge — Your Profile","Adds a synthetic premium badge to your own profile header. The badge is visible only in your client and is not sent to Medal or shown to other people.",
+            new PatchDef("badgeprofile","Premium badge on your profile","Adds a synthetic premium badge to your own profile header. The badge is visible only in your client and is not sent to Medal or shown to other people.",
                 null, new string[] { "enter-username", "isUsersProfile:", "size:18" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"enter-username\"", 0);
@@ -547,7 +547,7 @@ namespace MedalPatcher
                         delegate(Match m) { return "(0," + m.Groups[1].Value + ".jsx)(" + m.Groups[2].Value + ",{roles:" + ownVar + "?[..." + m.Groups[3].Value + "," + SynthRole + "]:" + m.Groups[3].Value + ",size:18})"; }) };
                 }),
 
-            new PatchDef("badgechat","Premium Badge — Chat","Adds a premium badge next to your own name in chat messages. It is matched by your user id so only your messages get the flair, and only in your local client.",
+            new PatchDef("badgechat","Premium badge in chat","Adds a premium badge next to your own name in chat messages. It is matched by your user id so only your messages get the flair, and only in your local client.",
                 null, new string[] { "authorBadge:", "?.userId)??[])" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("?.get(", 0);
@@ -564,7 +564,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("badgechat2","Premium Badge — Chat Preview","Adds the same premium badge to the pending message preview before you send a chat message. This keeps the flair consistent in the chat composer.",
+            new PatchDef("badgechat2","Premium badge in chat preview","Adds the same premium badge to the pending message preview before you send a chat message. This keeps the flair consistent in the chat composer.",
                 null, new string[] { "authorBadge:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("authorBadge:", 0);
@@ -577,7 +577,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("badgehub","Premium Badge — Hub Header","Adds premium badge artwork to the header of the Premium hub. Without this the hub header looks empty if your account has no premium role.",
+            new PatchDef("badgehub","Premium badge on premium hub","Adds premium badge artwork to the header of the Premium hub. Without this the hub header looks empty if your account has no premium role.",
                 new string[] { "chunks/renderer-Premium.js" }, new string[] { "DqWWsLN9b" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("DqWWsLN9b", 0);
@@ -586,7 +586,7 @@ namespace MedalPatcher
                         delegate(Match m) { return m.Groups[1].Value + "=" + m.Groups[2].Value + "?.roles?" + m.Groups[2].Value + ".roles.find(" + m.Groups[3].Value + "=>" + m.Groups[3].Value + ".id===\"DqWWsLN9b\")??{id:\"DqWWsLN9b\",name:\"Premium Subscriber\",icon:\"" + PremiumIcon + "\",hoverIcon:\"" + PremiumBig + "\",badgeLevelName:\"Premium\",badgeRunStartedAt:1700000000000}:null"; }) };
                 }),
 
-            new PatchDef("no605","Private Uploads","Rewrites upload privacy requests that ask for cloud or library storage (3 or 4) to Private (2). Medal's server refuses the old cloud backup tier for free accounts with error 605, while it accepts Private. This keeps auto uploads and cloud sync from failing.",
+            new PatchDef("no605","Upload as private instead of cloud","Rewrites upload privacy requests that ask for cloud or library storage (3 or 4) to Private (2). Medal's server refuses the old cloud backup tier for free accounts with error 605, while it accepts Private. This keeps auto uploads and cloud sync from failing.",
                 new string[] { "main.min.js" }, new string[] { ".EPHEMERAL" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".privacy=", 0);
@@ -599,7 +599,7 @@ namespace MedalPatcher
                     return null;
                 }, false, true),
 
-            new PatchDef("cloudbutton","Cloud Button → Private","Changes the per clip Sync to Cloud button to upload as Private (2) instead of Cloud Backup (4). The button still works without hitting the refused premium tier, and the clip lands in your Uploaded library.",
+            new PatchDef("cloudbutton","Sync button uploads private","Changes the per clip Sync to Cloud button to upload as Private (2) instead of Cloud Backup (4). The button still works without hitting the refused premium tier, and the clip lands in your Uploaded library.",
                 null, new string[] { "uploaded new content for cloud sync" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("uploaded new content for cloud sync", 0);
@@ -611,7 +611,7 @@ namespace MedalPatcher
                         }) };
                 }, false, true),
 
-            new PatchDef("cloudsync","Cloud Sync Uploads as Private","Changes the Library Cloud Sync engine to enqueue uploads with Private (2) privacy. This is the background batch uploader, so it needs the same privacy change as the single clip button.",
+            new PatchDef("cloudsync","Cloud sync uploads private","Changes the Library Cloud Sync engine to enqueue uploads with Private (2) privacy. This is the background batch uploader, so it needs the same privacy change as the single clip button.",
                 new string[] { "main.min.js" }, new string[] { ".CLOUD_BACKUP})" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".CLOUD_BACKUP})", 0);
@@ -624,7 +624,7 @@ namespace MedalPatcher
                     return null;
                 }, false, true),
 
-            new PatchDef("cloudsyncquery","Cloud Sync Eligibility Query","Updates the eligibility query used by Library Cloud Sync to treat already Private clips as synced. Without this, every sync pass would pick the same private clips again and re-upload them.",
+            new PatchDef("cloudsyncquery","Skip already private clips in cloud sync","Updates the eligibility query used by Library Cloud Sync to treat already Private clips as synced. Without this, every sync pass would pick the same private clips again and re-upload them.",
                 new string[] { "main.min.js" }, new string[] { "NOT IN ${" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("NOT IN ${", 0);
@@ -638,7 +638,7 @@ namespace MedalPatcher
                         delegate(Match m) { string e = m.Groups[1].Value; return v + "=`(${" + e + ".PUBLIC}, ${" + e + ".UNLISTED}, ${" + e + ".PRIVATE})`"; }) };
                 }, false, true),
 
-            new PatchDef("freeupspace","Free-Up Space Runs After Private Uploads","Makes the Free-up Space trigger run after a Private (2) upload as well as a Cloud Backup (4) upload. After the upload succeeds, Medal runs its local file retention pass on the clip.",
+            new PatchDef("freeupspace","Free up space after private upload","Makes the Free-up Space trigger run after a Private (2) upload as well as a Cloud Backup (4) upload. After the upload succeeds, Medal runs its local file retention pass on the clip.",
                 new string[] { "main.min.js" }, new string[] { "FreeUpSpace)&&" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("FreeUpSpace)&&", 0);
@@ -647,7 +647,7 @@ namespace MedalPatcher
                         delegate(Match m) { string e = m.Groups[2].Value; return m.Groups[1].Value + "===(" + e + ".CLOUD_BACKUP||" + e + ".PRIVATE)" + m.Groups[3].Value; }) };
                 }, false, true),
 
-            new PatchDef("freeupspaceretention","Free-Up Space Retention Sees Private Uploads","Extends the Free-up Space retention query to include Private (2) uploads. The retention pass can then count those clips against the 5 GB local budget and remove the oldest local video files once you go over it.",
+            new PatchDef("freeupspaceretention","Count private uploads for cleanup","Extends the Free-up Space retention query to include Private (2) uploads. The retention pass can then count those clips against the 5 GB local budget and remove the oldest local video files once you go over it.",
                 new string[] { "main.min.js" }, new string[] { "remoteContent.privacy') = ${" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("remoteContent.privacy') = ${", 0);
@@ -660,7 +660,7 @@ namespace MedalPatcher
                     return null;
                 }, false, true),
 
-            new PatchDef("freeupspaceunlock","Free-Up Space Setting Unlock","Allows the Free-up Space setting to be switched on without a server side Premium check in the main process. Combined with the two retention patches, the setting works on Private uploads.",
+            new PatchDef("freeupspaceunlock","Allow free up space setting","Allows the Free-up Space setting to be switched on without a server side Premium check in the main process. Combined with the two retention patches, the setting works on Private uploads.",
                 new string[] { "main.min.js" }, new string[] { "PREMIUM_TIER_1}" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("async function ", 0);
@@ -676,7 +676,7 @@ namespace MedalPatcher
                     return null;
                 }, false, true),
 
-            new PatchDef("uploadedgroup","Uploaded Library Group","Adds an Uploaded entry to the library sidebar under Collections. It gives you a dedicated place to find clips that are stored on your Medal account.",
+            new PatchDef("uploadedgroup","Add Uploaded to sidebar","Adds an Uploaded entry to the library sidebar under Collections. It gives you a dedicated place to find clips that are stored on your Medal account.",
                 null, new string[] { "\"/library/favorites\"", "\"star-filled\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("path:\"/library/favorites\",icon:\"star-filled\"", 0);
@@ -688,7 +688,7 @@ namespace MedalPatcher
                         }) };
                 }),
 
-            new PatchDef("uploadedroute","Uploaded Library Route","Wires the Uploaded sidebar entry to the shared library list and filters it to clips held on Medal. The filter includes Private uploads and the unlisted or ephemeral states that Copy Link produces, so sharing a clip does not make it vanish.",
+            new PatchDef("uploadedroute","Show uploaded clips in Uploaded","Wires the Uploaded sidebar entry to the shared library list and filters it to clips held on Medal. The filter includes Private uploads and the unlisted or ephemeral states that Copy Link produces, so sharing a clip does not make it vanish.",
                 null, new string[] { "matchMetadata:{isFavorited:1}" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("matchMetadata:{isFavorited:1}", 0);
@@ -699,7 +699,7 @@ namespace MedalPatcher
                         }) };
                 }),
 
-            new PatchDef("capsdata","Capabilities At Data Layer","Applies the same capability flags to the raw RTK Query data cache. Some parts of the library such as ad placement read the cached server response directly instead of calling the capabilities hook, so this keeps both in sync.",
+            new PatchDef("capsdata","Fix capabilities in cached data","Applies the same capability flags to the raw RTK Query data cache. Some parts of the library such as ad placement read the cached server response directly instead of calling the capabilities hook, so this keeps both in sync.",
                 null, new string[] { "getCapabilities:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getCapabilities:", 0);
@@ -712,7 +712,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("audienceselect","Audience Select Always Visible","Always renders the audience selector in the post dialog. Normally it only appears for project clips, so this lets you choose the audience for any clip.",
+            new PatchDef("audienceselect","Audience picker on every post","Always renders the audience selector in the post dialog. Normally it only appears for project clips, so this lets you choose the audience for any clip.",
                 null, new string[] { "clip-audience-link-only", "onValueChange:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("clip-audience-link-only", 0);
@@ -725,7 +725,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("clipprivate","Clip Page Private Audience","Adds a Private option to the audience picker on the clip page. You can set an existing clip's audience to Private from that picker.",
+            new PatchDef("clipprivate","Private option on clip page","Adds a Private option to the audience picker on the clip page. You can set an existing clip's audience to Private from that picker.",
                 null, new string[] { "clip-audience-link-only", "size:16" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"clip-audience-link-only\"", 0);
@@ -741,7 +741,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("permalinks","Copy Link Uses Permanent Links","Changes the privacy chosen when Copy Link creates a new link from Ephemeral to Unlisted. Ephemeral links carry an archivedAt expiry, while Unlisted links stay live until you delete the clip or change its audience.",
+            new PatchDef("permalinks","Permanent links on Copy Link","Changes the privacy chosen when Copy Link creates a new link from Ephemeral to Unlisted. Ephemeral links carry an archivedAt expiry, while Unlisted links stay live until you delete the clip or change its audience.",
                 null, new string[] { "first-use-and-sharing-overhaul", ".UNLISTED:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("first-use-and-sharing-overhaul", 0);
@@ -754,7 +754,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("permalinks2","Copy Link Upload Privacy","Makes the library card Copy Link re-upload request the permanent link privacy instead of hardcoded Ephemeral. This covers clips that need a fresh upload before a share URL exists.",
+            new PatchDef("permalinks2","Permanent links from card menu","Makes the library card Copy Link re-upload request the permanent link privacy instead of hardcoded Ephemeral. This covers clips that need a fresh upload before a share URL exists.",
                 null, new string[] { "contentShareUrl", ".enqueueUpload(" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("contentShareUrl", 0);
@@ -771,7 +771,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("permalinks3","Preview Modal Copy Link Privacy","Applies the same permanent link privacy to the Copy Link button inside the preview modal. Both entry points now create the same kind of link.",
+            new PatchDef("permalinks3","Permanent links from preview","Applies the same permanent link privacy to the Copy Link button inside the preview modal. Both entry points now create the same kind of link.",
                 null, new string[] { "destination:\"copy-link\"", ".enqueueUpload(" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("destination:\"copy-link\"", 0);
@@ -788,7 +788,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("hidecardsync","Hide Sync Icon Once Uploaded","Hides the cloud sync icon on a library card once that clip has a remote upload. The icon is only useful for local clips that have not been uploaded yet.",
+            new PatchDef("hidecardsync","Hide sync icon after upload","Hides the cloud sync icon on a library card once that clip has a remote upload. The icon is only useful for local clips that have not been uploaded yet.",
                 null, new string[] { "library-card-button-sync", "uploadProgress:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("library-card-button-sync", 0);
@@ -812,7 +812,7 @@ namespace MedalPatcher
                         delegate(Match m) { return m.Groups[1].Value + m.Groups[2].Value + "&&!" + uploadedExpr + m.Groups[3].Value; }) };
                 }),
 
-            new PatchDef("hidecardsync2","Hide Sync Menu Row","Hides the Sync to Cloud row in the classic card context menu after the clip is uploaded. The check is added to the menu condition so the menu never references an uninitialized variable.",
+            new PatchDef("hidecardsync2","Hide sync row in card menu","Hides the Sync to Cloud row in the classic card context menu after the clip is uploaded. The check is added to the menu condition so the menu never references an uninitialized variable.",
                 null, new string[] { "sync-to-cloud", "clipType===\"session\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("id:\"sync-to-cloud\"", 0);
@@ -828,7 +828,7 @@ namespace MedalPatcher
                         delegate(Match m) { return m.Value.Substring(0, m.Value.Length - 2) + "&&!" + check + ")?"; }) };
                 }),
 
-            new PatchDef("hidecardsync3","Hide Sync Menu Row (new sharing)","Hides the Sync to Cloud row in the newer sharing card context menu after the clip is uploaded. Both context menu variants behave the same way.",
+            new PatchDef("hidecardsync3","Hide sync row in share menu","Hides the Sync to Cloud row in the newer sharing card context menu after the clip is uploaded. Both context menu variants behave the same way.",
                 null, new string[] { ".current.length>0:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf(".current.length>0:", 0);
@@ -846,7 +846,7 @@ namespace MedalPatcher
                     return null;
                 }),
 
-            new PatchDef("hidebackupnow","Hide Back Up Now","Removes the idle Back up now button from the library sidebar. The backup progress row still appears while a backup is running or after it finishes.",
+            new PatchDef("hidebackupnow","Hide idle Back up now","Removes the idle Back up now button from the library sidebar. The backup progress row still appears while a backup is running or after it finishes.",
                 null, new string[] { "library-backup-running", "library-backup-now" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("library-backup-running", 0);
@@ -855,7 +855,7 @@ namespace MedalPatcher
                         delegate(Match m) { return "(" + m.Groups[1].Value + ")&&(0," + m.Groups[2].Value + ".jsxs)(" + m.Groups[3].Value + ",{"; }) };
                 }),
 
-            new PatchDef("upgradelink","Copy Link Upgrades Expiring Link","Upgrades a clip's existing expiring link to a permanent Unlisted one when you click Copy Link again. The countdown disappears and the same share URL keeps working.",
+            new PatchDef("upgradelink","Upgrade old links when copied","Upgrades a clip's existing expiring link to a permanent Unlisted one when you click Copy Link again. The countdown disappears and the same share URL keeps working.",
                 null, new string[] { "\"privacy change\"" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("\"privacy change\"", 0);

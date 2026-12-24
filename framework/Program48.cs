@@ -496,7 +496,7 @@ namespace Meddle48
             Label fh = MkLabel("Features", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
 
             // features viewport
-            featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 320), BackColor = Palette.Bg };
+            featuresView = new WheelViewport { Location = new Point(28, 158), Size = new Size(W - 291 - 56, 296), BackColor = Palette.Bg };
             content.Controls.Add(featuresView);
             featuresInner = featuresView.Inner;
             BuildFeatureRows();
@@ -542,7 +542,7 @@ namespace Meddle48
                 featuresInner.Controls.Add(name);
                 if (p.Risky)
                 {
-                    Label badge = MkLabel("RISKY · use at your own risk (off by default)", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
+                    Label badge = MkLabel("risky, off by default", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
                     badge.AutoSize = true;
                     featuresInner.Controls.Add(badge);
                 }
