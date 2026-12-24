@@ -74,10 +74,10 @@ This creates `framework\Meddle.exe` (under 100 KB).
 ## How to use
 
 1. Open `Meddle.exe`.
-2. Pick the patches you want. Hover a patch to see what it does. Your picks are remembered for next time.
+2. Pick the patches you want.
 3. Click **Patch Medal**.
 
-It closes Medal, backs up `app.asar` on the first run, applies the patches, verifies the rebuild, and then swaps the file in atomically. Click **Restore Original** to undo everything.
+It closes Medal, backs up `app.asar`, applies the patches, and checks the result before replacing the file. Click **Restore Original** to undo everything.
 
 For a headless test (no window, writes `selftest.log` next to the exe):
 
@@ -92,7 +92,6 @@ Meddle.exe --selftest
 | **Do I need the backup?** | Yes. **Restore Original** uses it to revert your install. |
 | **What happens after a Medal update?** | Medal replaces `app.asar`. Patch again after updating. If patterns changed, Meddle stops with an error instead of breaking your install. |
 | **Why does Windows SmartScreen warn?** | The exe is unsigned and edits another app's files. Build it from source if you want to be sure what you're running. |
-| **Does it remember my picks?** | Yes. Selections are saved in `meddle-patches.txt` next to the exe. Risky patches stay off until you turn them on yourself. |
 | **Does it need internet?** | No. It only reads and writes local files. |
 
 ## Files
