@@ -828,6 +828,21 @@ namespace Meddle
                     }
                     return null;
                 }),
+
+            new PatchDef("noupdate","Disable auto updates","The background update checker never starts and manual update checks return nothing, so Medal cannot overwrite the patched app.asar on its own.",
+                new string[] { "main.min.js" }, new string[] { "Started background update checker", "async checkNow(){" },
+                delegate(JsCursor c) {
+                    int startIdx = c.IndexOf("Started background update checker", 0);
+                    if (startIdx < 0) return null;
+                    int checkIdx = c.IndexOf("async checkNow(){", 0);
+                    if (checkIdx < 0) return null;
+                    return new JsEdit[] {
+                        c.ReplaceInWindow(@"start\(\)\{if\(oi\(\)\)", startIdx, 1600, 40,
+                            delegate(Match m) { return "start(){return;if(oi())"; }),
+                        c.ReplaceInWindow(@"async checkNow\(\)\{const e=await this\.check\(\);return e\?\(await this\.download\(e\),e\):null\}", checkIdx, 0, 160,
+                            delegate(Match m) { return "async checkNow(){return null}"; })
+                    };
+                }),
         };
 
         static bool IsSearchableJs(string path)

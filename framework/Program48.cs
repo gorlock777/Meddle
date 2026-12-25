@@ -631,9 +631,16 @@ namespace Meddle48
             if (!File.Exists(SettingsFile)) return;
             try
             {
-                HashSet<string> ids = new HashSet<string>(File.ReadAllLines(SettingsFile), StringComparer.Ordinal);
+                Dictionary<string, bool> saved = new Dictionary<string, bool>(StringComparer.Ordinal);
+                foreach (string line in File.ReadAllLines(SettingsFile))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    bool on;
+                    if (bool.TryParse(line.Substring(eq + 1), out on)) saved[line.Substring(0, eq)] = on;
+                }
                 foreach (KeyValuePair<string, CheckSquare> kv in toggles)
-                    kv.Value.Checked = ids.Contains(kv.Key);
+                    if (saved.ContainsKey(kv.Key)) kv.Value.Checked = saved[kv.Key];
                 UpdateCount();
             }
             catch { }
@@ -644,7 +651,7 @@ namespace Meddle48
             {
                 List<string> lines = new List<string>();
                 foreach (KeyValuePair<string, CheckSquare> kv in toggles)
-                    if (kv.Value.Checked) lines.Add(kv.Key);
+                    lines.Add(kv.Key + "=" + (kv.Value.Checked ? "True" : "False"));
                 File.WriteAllLines(SettingsFile, lines.ToArray());
             }
             catch { }
