@@ -5,7 +5,7 @@
 <h1 align="center">Meddle</h1>
 
 <p align="center">
-  A local patcher for the Medal desktop app on Windows.<br>
+  A local interface and library preferences utility for the Medal desktop app on Windows.<br>
   Tested on Medal <code>2652.761.1</code>.
 </p>
 
@@ -15,10 +15,11 @@
 
 ## What this is
 
-Meddle opens the `app.asar` file in your Medal install, turns on client-side premium features, and changes a few library options. It saves a backup before touching anything, so **Restore Original** always puts your files back.
+Meddle edits local interface flags and library preferences in your own Medal install. It keeps a backup before writing, so **Restore Original** returns the app to its prior state.
 
 - Only edits files inside your Medal install folder (`app.asar` and its unpacked folder).
-- Runs completely offline. No telemetry, no auto-updater, no servers.
+- Runs completely offline. No telemetry, no updater, no servers of its own.
+- No proprietary files are bundled. No server-side checks are altered.
 - Medal itself still connects to Medal's servers as normal.
 
 ## No downloads
@@ -27,26 +28,27 @@ This repo has no `.exe` and no releases page. Build it yourself using GitHub Act
 
 If someone gave you a prebuilt exe from a video, link, or mirror, it did not come from here. Don't run it.
 
-## Features
+## Changes
 
 **Included by default**
 - **Clean downloads** — Downloads clips without the Medal watermark in the resolutions the dialog offers.
 - **No ads** — Hides ad slots in the app.
-- **Premium UI** — Shows an active Premium plan on the sidebar, billing page, and profile, plus a local-only badge next to your name (profile, chat, hub).
-- **Profile backgrounds** — Unlocks every background in the picker.
-- **Screen recording uploads** — Removes the local block on uploading screen recordings.
-- **Higher upload limits** — Lifts client-side length, resolution, and frame rate limits.
-- **Watermark toggle** — Enables the author watermark switch in settings.
+- **Interface flags** — Local display of the full sidebar, billing and profile UI, plus a local badge next to your name (profile, chat, hub).
+- **Profile backgrounds** — Shows all backgrounds in the picker.
+- **Screen recording uploads** — Enables uploading screen recordings from the client.
+- **Higher upload limits** — Raises the local upload length, resolution and frame rate fields.
+- **Watermark toggle** — Shows the author watermark switch in settings.
 - **Custom hotkey sounds** — Opens the sound picker for clip, bookmark, screenshot, session, and notification alerts (including your own mp3/wav files).
-- **Editor extras** — Opens editor options normally hidden behind the premium flag.
+- **Editor extras** — Shows the full set of local editor options.
 - **Permanent share links** — Copy Link creates an Unlisted link instead of an expiring one, and copying an expiring link upgrades it.
 - **Private audience** — Adds a Private option to the clip page audience picker.
+- **Disable auto updates** — Stops the built-in updater from replacing the local install on its own.
 
-**Off by default (risky)**
+**Optional, off by default**
 
-> **Warning:** The upload patches (`Cloud uploads`, `Sync to Cloud button`, `Library Cloud Sync`, and `Cloud Sync eligibility`) change how uploads are sent to Medal's servers. They are **turned off by default** because they are risky. Only turn them on at your own risk.
+> Local upload privacy preferences. These change which privacy setting the client requests when uploading. Only enable them if you know what that means.
 >
-> The cleanup patches (`Free-up Space after upload`, `Auto delete after 5 GB limit`, and `Free-up Space setting`) let Medal's "delete original files after cloud backup" setting work with Private uploads instead of the Cloud Backup tier. They are off by default too; with that setting on, local files are removed once you exceed the 5 GB retention budget.
+> The cleanup options (`Free-up Space after upload`, `Auto delete after 5 GB limit`, and `Free-up Space setting`) let the "delete original files after cloud backup" setting work with Private uploads. With that setting on, local files are removed once you exceed the 5 GB retention budget.
 
 **Not changed**
 - Anything enforced on Medal's servers (storage quota, subtitles, achievements, recorder token) still comes from Medal.
@@ -74,12 +76,12 @@ This creates `framework\Meddle.exe` (under 100 KB).
 ## How to use
 
 1. Open `Meddle.exe`.
-2. Pick the patches you want.
-3. Click **Patch Medal**.
+2. Pick the changes you want.
+3. Click **Apply changes**.
 
-It closes Medal, backs up `app.asar`, applies the patches, and checks the result before replacing the file. Click **Restore Original** to undo everything.
+It closes Medal, backs up `app.asar`, applies the changes, and checks the result before replacing the file. Click **Restore Original** to undo everything.
 
-For a headless test (no window, writes `selftest.log` next to the exe):
+For a headless check (no window, writes `selftest.log` next to the exe):
 
 ```powershell
 Meddle.exe --selftest
@@ -90,7 +92,7 @@ Meddle.exe --selftest
 | Question | Answer |
 | --- | --- |
 | **Do I need the backup?** | Yes. **Restore Original** uses it to revert your install. |
-| **What happens after a Medal update?** | Medal replaces `app.asar`. Patch again after updating. If patterns changed, Meddle stops with an error instead of breaking your install. |
+| **What happens after a Medal update?** | Medal replaces `app.asar`. Apply changes again after updating. If patterns changed, Meddle stops with an error instead of breaking your install. |
 | **Why does Windows SmartScreen warn?** | The exe is unsigned and edits another app's files. Build it from source if you want to be sure what you're running. |
 | **Does it need internet?** | No. It only reads and writes local files. |
 
@@ -99,7 +101,7 @@ Meddle.exe --selftest
 | Path | What it does |
 | --- | --- |
 | `framework/Program48.cs` | App window, scrollbars, live status, taskbar icon |
-| `framework/Core.cs` | ASAR reader/writer, patch list, patch engine |
+| `framework/Core.cs` | ASAR reader/writer, change list, local engine |
 | `framework/build.cmd` | Build script for `csc.exe` |
 | `framework/Assets/logo.png` | App icon PNG |
 | `framework/Meddle.ico` | Exe and taskbar icon |

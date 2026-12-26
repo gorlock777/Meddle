@@ -343,7 +343,7 @@ namespace Meddle48
                 suppressPathLog = false;
                 lastResolvedAsar = Engine.AsarPath;
                 AddLog("Success", "Medal directory found at '" + Engine.InstallRoot + "'");
-                AddLog("Info", IsPatched() ? "Medal is already patched. Patch rebuilds from the backup; Restore reverts." : "Ready for patching.");
+                AddLog("Info", IsPatched() ? "Changes are applied. Apply rebuilds from the backup; Restore reverts." : "Ready to apply changes.");
             }
             else
             {
@@ -462,7 +462,7 @@ namespace Meddle48
 
             autoClose = new CheckSquare { Location = new Point(25, 644) };
             side.Controls.Add(autoClose);
-            Label acl = MkLabel("Close Medal before patching", 10f, FontStyle.Regular, Palette.Muted, 84, 642, 180);
+            Label acl = MkLabel("Close Medal before applying", 10f, FontStyle.Regular, Palette.Muted, 84, 642, 180);
             acl.Height = 58; side.Controls.Add(acl);
 
             btnRestore = MkGhost("Restore Original", 25, 706, 240, 42, delegate { RunRestore(); }, Palette.Side);
@@ -512,7 +512,7 @@ namespace Meddle48
             // topbar (draggable)
             Panel top = new Panel { Location = new Point(28, 14), Size = new Size(W - 291 - 56, 44), BackColor = Palette.Bg };
             content.Controls.Add(top);
-            Label title = MkLabel("Patcher", 12.5f, FontStyle.Bold, Palette.Text, 0, 2, 160); top.Controls.Add(title);
+            Label title = MkLabel("Options", 12.5f, FontStyle.Bold, Palette.Text, 0, 2, 160); top.Controls.Add(title);
             Label sub = MkLabel("Medal desktop client", 9f, FontStyle.Regular, Palette.Faint, 0, 24, 200); sub.AutoSize = true; top.Controls.Add(sub);
             Button btnMin = new Button { Text = "—", TabStop = false, Location = new Point(top.Width - 84, 2), Size = new Size(36, 36), FlatStyle = FlatStyle.Flat, ForeColor = Palette.Muted, Font = Fonts.F(11f, FontStyle.Regular), Cursor = Cursors.Hand };
             btnMin.FlatAppearance.BorderSize = 0; btnMin.FlatAppearance.MouseOverBackColor = Palette.PanelHi;
@@ -549,7 +549,7 @@ namespace Meddle48
             pathPanel.Controls.Add(btnBrowse);
 
             // features header
-            Label fh = MkLabel("Features", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
+            Label fh = MkLabel("Changes", 9.5f, FontStyle.Regular, Palette.Muted, 28, 134, 150); content.Controls.Add(fh);
             lblCount = MkLabel("", 9.5f, FontStyle.Regular, Palette.Muted, W - 291 - 56 - 120, 134, 120);
             lblCount.Height = 20;
             lblCount.TextAlign = ContentAlignment.TopRight;
@@ -580,9 +580,9 @@ namespace Meddle48
             logInner = logView.Inner;
 
             // footer
-            Label warn = MkLabel("Medal updates overwrite app.asar. Patch again after updating Medal.", 9.5f, FontStyle.Regular, Color.FromArgb(178, 142, 72), 28, 712, 430);
+            Label warn = MkLabel("Medal updates overwrite app.asar. Apply changes again after updating.", 9.5f, FontStyle.Regular, Color.FromArgb(178, 142, 72), 28, 712, 430);
             warn.Height = 62; content.Controls.Add(warn);
-            btnPatch = new FlatButton { Text = "Patch Medal", Location = new Point(W - 291 - 56 - 220, 700), Size = new Size(220, 46), BackColor = Palette.Bg, ForeColor = Palette.AccentFg, Font = Fonts.F(12.5f, FontStyle.Bold), NormalBg = Palette.Accent, HoverBg = Color.FromArgb(236, 196, 112), BorderCol = Palette.Accent };
+            btnPatch = new FlatButton { Text = "Apply changes", Location = new Point(W - 291 - 56 - 220, 700), Size = new Size(220, 46), BackColor = Palette.Bg, ForeColor = Palette.AccentFg, Font = Fonts.F(12.5f, FontStyle.Bold), NormalBg = Palette.Accent, HoverBg = Color.FromArgb(236, 196, 112), BorderCol = Palette.Accent };
             btnPatch.Click += delegate { RunPatch(); };
             content.Controls.Add(btnPatch);
         }
@@ -607,7 +607,7 @@ namespace Meddle48
                 featureTip.SetToolTip(sw, p.Desc);
                 if (p.Risky)
                 {
-                    Label badge = MkLabel("risky, off by default", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
+                    Label badge = MkLabel("optional, off by default", 8.5f, FontStyle.Regular, Palette.Danger, 34 + name.PreferredWidth + 10, y + 4, 300);
                     badge.AutoSize = true;
                     featuresInner.Controls.Add(badge);
                 }
@@ -717,7 +717,7 @@ namespace Meddle48
             }
             lblVersion.Text = "v" + Engine.Version; PlaceValueRight(lblVersion);
             bool patched = IsPatched();
-            lblState.Text = patched ? "Patched" : "Original"; PlaceValueRight(lblState);
+            lblState.Text = patched ? "Applied" : "Original"; PlaceValueRight(lblState);
             if (dotState != null) dotState.ForeColor = patched ? Palette.Success : Palette.Muted;
             bool hasBackup = File.Exists(Engine.BackupPath);
             lblBackup.Text = hasBackup ? "Ready" : "None"; PlaceValueRight(lblBackup);
@@ -733,7 +733,7 @@ namespace Meddle48
         {
             isBusy = busy;
             btnPatch.Enabled = !busy;
-            btnPatch.Text = busy ? "Patching…" : "Patch Medal";
+            btnPatch.Text = busy ? "Applying…" : "Apply changes";
             btnRestore.Enabled = !busy && File.Exists(Engine.BackupPath);
         }
 
@@ -771,17 +771,17 @@ namespace Meddle48
         {
             List<PatchDef> selected = new List<PatchDef>();
             foreach (PatchDef p in Patches.All) if (toggles.ContainsKey(p.Id) && toggles[p.Id].Checked) selected.Add(p);
-            if (selected.Count == 0) { AddLog("Warn", "No features selected."); return; }
+            if (selected.Count == 0) { AddLog("Warn", "No changes selected."); return; }
             bool autoClose = this.autoClose.Checked;
             string source = File.Exists(Engine.BackupPath) ? Engine.BackupPath : null;
-            if (source != null) AddLog("Info", "Rebuilding from backup (" + selected.Count + " patches)...");
+            if (source != null) AddLog("Info", "Building " + selected.Count + " changes from backup...");
             SetBusy(true);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
                     Engine.Patch(selected, LogCb, autoClose, source);
-                    AddLog("Info", "Done. Launch Medal to test, and re-run after Medal updates.");
+                    AddLog("Info", "Done. Launch Medal to check the result.");
                 }
                 catch (Exception ex) { AddLog("Error", ex.Message); }
                 finally

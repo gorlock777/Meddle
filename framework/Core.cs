@@ -427,7 +427,7 @@ namespace Meddle
 
         public static List<PatchDef> All = new List<PatchDef>
         {
-            new PatchDef("premiumui","Premium status","The app stops showing upgrade prompts and opens the premium tabs and controls. Treats the local client as Premium without changing the account on Medal's servers.",
+            new PatchDef("premiumui","Premium status","The app stops showing upgrade prompts and opens the full local interface. No change is made to the account on Medal's servers.",
                 null, new string[] { ".PREMIUM_TIER_1" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("premiumType===", 0);
@@ -477,7 +477,7 @@ namespace Meddle
                         delegate(Match m) { return "getUserBackgrounds:" + m.Groups[1].Value + ".query({query:" + m.Groups[2].Value + "=>`users/${" + m.Groups[2].Value + "}/backgrounds`,transformResponse:" + m.Groups[2].Value + "=>(" + m.Groups[2].Value + ".items??[]).map(r=>({...r,unlocked:!0}))})"; }) };
                 }),
 
-            new PatchDef("billing","Billing plan","The billing page shows an active yearly Premium plan instead of an upgrade offer.",
+            new PatchDef("billing","Billing plan","The billing page shows a local plan display instead of an upgrade offer.",
                 null, new string[] { "getPremiumSubscription:" },
                 delegate(JsCursor c) {
                     int idx = c.IndexOf("getPremiumSubscription:", 0);
@@ -942,7 +942,7 @@ namespace Meddle
                 }
 
                 if (matchedPath == null || matchedEdits == null)
-                    throw new Exception("pattern for '" + p.Name + "' not found in any JS bundle — Medal version mismatch, aborting");
+                    throw new Exception("option '" + p.Name + "' could not be matched — Medal version mismatch, aborting");
 
                 // Apply edits highest offset first so earlier offsets stay valid
                 Array.Sort(matchedEdits, delegate(JsEdit a, JsEdit b) { return b.Start.CompareTo(a.Start); });
@@ -1063,7 +1063,7 @@ namespace Meddle
                 if (!autoClose) throw new Exception("Medal is running — close it first.");
                 if (!CloseMedal(log)) throw new Exception("could not close Medal.");
             }
-            log("Info", "Reading ASAR (" + selected.Count + " patches)...");
+            log("Info", "Reading ASAR (" + selected.Count + " changes)...");
             AsarArchive arc = AsarArchive.Load(sourceAsar ?? AsarPath);
             Dictionary<string, byte[]> patched = Patches.BuildPatchedContents(arc, selected, log);
             int count;
@@ -1105,7 +1105,7 @@ namespace Meddle
                 }
                 finally { try { if (File.Exists(oldTmp)) File.Delete(oldTmp); } catch { } }
                 hash = AsarArchive.Sha256File(AsarPath);
-                log("Success", "Patched ASAR installed. sha256=" + hash);
+                log("Success", "Local ASAR installed. sha256=" + hash);
             }
             finally
             {
